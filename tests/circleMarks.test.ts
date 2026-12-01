@@ -60,3 +60,24 @@ test('picked circle-fact colours are saved as version 19', () => {
   const back = deserializeBoard(JSON.parse(JSON.stringify(file))).items[0] as ShapeItem
   assert.deepEqual(back.pairColors, { 'cyc:v0|v2': '#e03131' })
 })
+
+test('letters go outside the corners, each corner size is written once and inside', async () => {
+  const { shapeDisplay } = await import('@penrill/shape-editor/shapeDisplay')
+  const rect: ShapeItem = {
+    ...shape({ kind: 'rectangle', ax: 0, ay: 0, bx: 300, by: 150 }, 'circumcircle'),
+    labels: { v0: 'A', v1: 'B', v2: 'C', v3: 'D' },
+    angles: ['v0', 'v1', 'v2', 'v3']
+  }
+  const texts: { s: string; x: number; y: number }[] = []
+  const walk = (p: { kind: string; children?: unknown[]; s?: string; x?: number; y?: number; halo?: unknown }): void => {
+    if (p.kind === 'group') for (const c of p.children ?? []) walk(c as typeof p)
+    else if (p.kind === 'text' && !p.halo) texts.push({ s: p.s!, x: p.x!, y: p.y! })
+  }
+  walk(shapeDisplay(rect, { unit: 'cm', unitLabel: 'cm', comma: false }) as never)
+  const degs = texts.filter((t) => t.s === '90°')
+  assert.equal(degs.length, 4)
+  for (const d of degs) assert.ok(d.x > 0 && d.x < 300 && d.y > 0 && d.y < 150, `${d.x},${d.y} inside`)
+  const letters = texts.filter((t) => /^[ABCD]$/.test(t.s))
+  assert.equal(letters.length, 4)
+  for (const l of letters) assert.ok(l.x < 0 || l.x > 300 || l.y < 0 || l.y > 150, `${l.s} outside`)
+})

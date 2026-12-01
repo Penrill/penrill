@@ -61,9 +61,11 @@ export interface EvalConstruction {
   label?: { text: string; pos: Vec2; awayFrom: Vec2 }
   /**
    * More texts (tangents and their marks): a letter set off from `pos` away from `awayFrom`, or an
-   * angle in degrees written at `pos`.
+   * angle in degrees written at `pos`. An angle with `vertex` is the angle of that polygon corner:
+   * it is written once, inside the corner by the corner's own angle mark, at least `clear` from the
+   * vertex (beyond its own arcs), never twice when the corner's angle is shown too.
    */
-  texts?: ({ letter: string; pos: Vec2; awayFrom: Vec2 } | { deg: number; pos: Vec2 })[]
+  texts?: ({ letter: string; pos: Vec2; awayFrom: Vec2 } | { deg: number; pos: Vec2; vertex?: string; clear?: number })[]
 }
 
 export interface EvaluatedShape {

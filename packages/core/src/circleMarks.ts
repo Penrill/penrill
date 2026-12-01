@@ -134,9 +134,9 @@ export function cyclicAngleMarks(
       if (pair === 1) segments.push({ pts: arcOf(v, rad + 4 + size), color, glow: true })
       const [r0, r1] = v.angleRays!
       const mid = Math.atan2(r0[1], r0[0]) + (((Math.atan2(r1[1], r1[0]) - Math.atan2(r0[1], r0[0])) + Math.PI * 2) % (Math.PI * 2)) / 2
-      // The size goes just outside the corner: inside, the two angles at a short side would overlap.
-      const tr = 16 + size * 3
-      texts.push({ deg: v.angleDeg!, pos: [v.pos[0] - Math.cos(mid) * tr, v.pos[1] - Math.sin(mid) * tr] })
+      // The size is written inside the corner beyond the arcs, where the corner's angle goes (once).
+      const outer = pair === 1 ? rad + 4 + size : rad
+      texts.push({ deg: v.angleDeg!, pos: [v.pos[0] + Math.cos(mid) * outer, v.pos[1] + Math.sin(mid) * outer], vertex: v.id, clear: outer + 4 + size })
     }
   }
   return { segments, texts }
