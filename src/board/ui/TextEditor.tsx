@@ -1,9 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { commonFormat, formatRange, mergeRuns, sameFormat, TEXT_FONT, TEXT_LINE_HEIGHT, type FullRun } from '../engine/text'
+import {
+  commonFormat,
+  drawnSize,
+  HIGHLIGHT_BAND,
+  mergeRuns,
+  OUTLINE_WIDTH,
+  sameFormat,
+  scriptRise,
+  TEXT_FONT,
+  TEXT_LINE_HEIGHT,
+  type FormatPatch,
+  type FullRun
+} from '../engine/text'
 import { inkColor, withInkSurface } from '../engine/surface'
-import type { TextFormat } from '@penrill/core/types'
 import { useT } from '../i18n'
-import { PEN_COLORS, type TextEdit, prefsStore } from '../store'
+import { lookOf, type TextEdit, prefsStore } from '../store'
+import { TextFormatControls } from './TextFormatControls'
+import { onRefocusText, setTextSelection } from './textSelection'
 import { fitBox, screenArea } from './dock'
 import { autoBullet, continueList } from '../engine/lists'
 import { useEditor, useSession } from '../editorContext'
@@ -13,11 +26,12 @@ import { useEditor, useSession } from '../editorContext'
  * never adds its own markup) whose spans mirror the text's runs. It sits exactly where the text is
  * drawn, with the same font, sizes and line height, so what you type is what you get.
  *
- * Selecting characters (or right-clicking) shows a small format bar: colour, size, bold, italic,
- * underline for just those characters.
+ * Selecting characters (or right-clicking) shows a small format bar (like Word's mini toolbar): size,
+ * grow / shrink, clear formatting, bold, italic, underline, highlight and font colour for just those
+ * characters.
  */
 
-type Base = Pick<TextEdit, 'color' | 'size'>
+type Base = Pick<TextEdit, 'color' | 'size' | 'fmt'>
 
 /** Characters a DOM node stands for (the end-of-text <br> marker counts as nothing). */
 function nodeLength(n: Node): number {
@@ -31,7 +45,18 @@ function nodeLength(n: Node): number {
 function readFormat(el: HTMLElement, fallback: FullRun): FullRun {
   const d = el.dataset
   if (!d.size) return fallback
-  return { text: '', color: d.color ?? fallback.color, size: Number(d.size) || fallback.size, bold: d.b === '1', italic: d.i === '1', underline: d.u === '1' }
+  return {
+    text: '',
+    color: d.color ?? fallback.color,
+    size: Number(d.size) || fallback.size,
+    bold: d.b === '1',
+    italic: d.i === '1',
+    underline: d.u === '1',
+    strike: d.s === '1',
+    script: d.script === 'sub' || d.script === 'sup' ? d.script : '',
+    highlight: d.hl ?? '',
+    outline: d.outline ?? ''
+  }
 }
 
 /** The runs currently in the editor's DOM. */
@@ -49,7 +74,7 @@ function parse(root: HTMLElement, base: Base): FullRun[] {
       }
     })
   }
-  walk(root, { text: '', color: base.color, size: base.size, bold: false, italic: false, underline: false })
+  walk(root, { text: '', color: base.color, size: base.size, ...base.fmt })
   return mergeRuns(out)
 }
 
@@ -59,7 +84,11 @@ const minSize = (te: TextEdit): number => (te.runs.length ? Math.min(...te.runs.
 
 const shownColor = (c: string): string => withInkSurface(prefsStore.getState().background, () => inkColor(c))
 
-/** Rebuilds the DOM from runs: one span per run, plus a <br> marker so a trailing new line shows. */
+/**
+ * The spans are styled to match engine/text.ts exactly (sizes, script offsets, highlight band,
+ * outline behind the letters).
+ * shading padded to the line height, outline behind the letters).
+ */
 function render(root: HTMLElement, runs: FullRun[], zoom: number): void {
   root.textContent = ''
   for (const r of runs) {
@@ -69,16 +98,48 @@ function render(root: HTMLElement, runs: FullRun[], zoom: number): void {
     if (r.bold) s.dataset.b = '1'
     if (r.italic) s.dataset.i = '1'
     if (r.underline) s.dataset.u = '1'
+    if (r.strike) s.dataset.s = '1'
+    if (r.script) s.dataset.script = r.script
+    if (r.highlight) s.dataset.hl = r.highlight
+    if (r.outline) s.dataset.outline = r.outline
+    const f = drawnSize(r)
+    // Sub / superscript letters go in an inner span: the outer one keeps the run's full size, so
+    // the highlight covers the same band as on the board.
+    const inner = r.script ? document.createElement('span') : s
     // Shown the way the board draws it (black text is chalk white on the chalkboard); data-color keeps the real colour.
     s.style.color = shownColor(r.color)
     s.style.fontSize = `${r.size * zoom}px`
+    inner.style.fontSize = `${f * zoom}px`
     s.style.fontWeight = r.bold ? 'bold' : 'normal'
     s.style.fontStyle = r.italic ? 'italic' : 'normal'
-    s.style.textDecoration = r.underline ? 'underline' : 'none'
-    s.textContent = r.text
+    inner.style.textDecoration = [r.underline ? 'underline' : '', r.strike ? 'line-through' : ''].filter(Boolean).join(' ') || 'none'
+    const rise = scriptRise(r)
+    s.style.verticalAlign = 'baseline'
+    if (rise) inner.style.verticalAlign = `${rise * zoom}px`
+    const layers: string[] = []
+    if (r.highlight) {
+      const [a, b] = HIGHLIGHT_BAND.map((v) => `${v * 100}%`)
+      layers.push(`linear-gradient(transparent ${a}, ${r.highlight} ${a}, ${r.highlight} ${b}, transparent ${b}) content-box`)
+    }
+    s.style.background = layers.join(', ')
+    if (r.outline) {
+      inner.style.setProperty('-webkit-text-stroke', `${f * OUTLINE_WIDTH * zoom}px ${shownColor(r.outline)}`)
+      inner.style.setProperty('paint-order', 'stroke fill')
+    }
+    inner.textContent = r.text
+    if (inner !== s) s.append(inner)
     root.append(s)
   }
   ensureEnd(root)
+}
+
+/**
+ * True when typed letters sit outside their proper span: right in the editor box, or in a sub /
+ * superscript run's outer span instead of its inner one.
+ */
+const looseText = (root: HTMLElement): boolean => {
+  const loose = (parent: Node): boolean => [...parent.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n as Text).data.length > 0)
+  return loose(root) || [...root.querySelectorAll<HTMLElement>('span[data-script]')].some(loose)
 }
 
 function ensureEnd(root: HTMLElement): void {
@@ -178,6 +239,8 @@ export function TextEditor() {
   const ref = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const rendered = useRef<{ zoom: number } | null>(null)
+  /** The last selection inside the box, kept while the focus is briefly elsewhere. */
+  const lastSel = useRef<{ start: number; end: number } | null>(null)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [, bump] = useState(0)
   const [panelSize, setPanelSize] = useState({ w: 320, h: 80 })
@@ -213,6 +276,24 @@ export function TextEditor() {
     if (sel) setSel(el, sel.start, sel.end)
   }, [te, zoom])
 
+  // The text tool's panel formats the selected characters too: tell it which they are.
+  useEffect(() => {
+    if (!te) setTextSelection(null)
+  }, [!!te])
+
+  // After the native colour picker, the focus and the selected characters come back to the box.
+  useEffect(() => {
+    if (!te) return
+    onRefocusText(() => {
+      const el = ref.current
+      if (!el) return
+      el.focus()
+      const s = lastSel.current
+      if (s) setSel(el, s.start, s.end)
+    })
+    return () => onRefocusText(null)
+  }, [!!te])
+
   // Selecting characters shows the format bar above them; collapsing the selection hides it.
   useEffect(() => {
     if (!te) return
@@ -220,6 +301,8 @@ export function TextEditor() {
       const el = ref.current
       if (!el) return
       const sel = getSel(el)
+      if (sel) lastSel.current = sel
+      setTextSelection(sel ?? lastSel.current)
       if (!sel || sel.start === sel.end) {
         setPanel((p) => (p?.whole ? p : null))
         return
@@ -240,25 +323,20 @@ export function TextEditor() {
   const range = panel?.whole || !sel || sel.start === sel.end ? { start: 0, end: total } : sel
   const fmt = commonFormat(te.runs, range.start, range.end)
 
-  const apply = (patch: TextFormat): void => {
-    const cur = editor.session.getState().textEdit
-    if (!cur) return
-    const now = ref.current ? getSel(ref.current) : null
-    const r = panel?.whole || !now || now.start === now.end ? { start: 0, end: Infinity } : now
-    const whole = r.start === 0 && r.end >= total
-    editor.session.setState({
-      textEdit: {
-        ...cur,
-        // Formatting everything also changes what newly typed text gets.
-        ...(whole && patch.color ? { color: patch.color } : {}),
-        ...(whole && patch.size ? { size: patch.size } : {}),
-        runs: formatRange(cur.runs, r.start, r.end, patch)
-      }
-    })
+  /** The characters the bar formats: the selection, or everything (null) when nothing is selected. */
+  const target = (): { start: number; end: number } | null => {
+    // While the colour picker has the focus, the last selection in the box still counts.
+    const now = (ref.current ? getSel(ref.current) : null) ?? lastSel.current
+    return panel?.whole || !now || now.start === now.end ? null : now
   }
+  const apply = (patch: FormatPatch): void => editor.formatEditingText(patch, target())
   const toggle = (k: 'bold' | 'italic' | 'underline'): void => apply({ [k]: !fmt[k] })
   const size = fmt.size ?? minSize(te)
-  const step = (dir: 1 | -1): void => apply({ size: Math.max(6, Math.min(400, Math.round(size + dir * (size < 40 ? 2 : 4)))) })
+  // Clear formatting: back to the look new text gets (the text tool's settings).
+  const clear = (): void => {
+    const st = prefsStore.getState().textStyle
+    apply({ color: st.color, size: st.size, ...lookOf(st) })
+  }
   const bar = panel ? fitBox({ left: panel.x, right: panel.x, top: panel.y, bottom: panel.bottom }, panelSize.w, panelSize.h, screenArea(), 'above', 10) : null
 
   return (
@@ -273,7 +351,9 @@ export function TextEditor() {
           left: (te.x - cam.x) * zoom,
           top: (te.y - cam.y) * zoom,
           fontSize: minSize(te) * zoom,
-          lineHeight: TEXT_LINE_HEIGHT,
+          lineHeight: TEXT_LINE_HEIGHT * te.spacing,
+          // Justified lines stretch once the text is on the board; while typing they stay left.
+          textAlign: te.align === 'justify' ? 'left' : te.align,
           fontFamily: TEXT_FONT,
           color: shownColor(te.color)
         }}
@@ -282,10 +362,22 @@ export function TextEditor() {
           ensureEnd(root)
           const cur = editor.session.getState().textEdit
           if (!cur) return
-          editor.session.setState({ textEdit: { ...cur, runs: parse(root, cur) } })
+          const runs = parse(root, cur)
+          // Letters typed outside every span (into an empty box) get a span of their own, styled with the new-text look.
+          if (looseText(root) && !(e.nativeEvent as InputEvent).isComposing) {
+            const sel = getSel(root)
+            render(root, runs, zoom)
+            rendered.current = { zoom }
+            if (sel) setSel(root, sel.start, sel.end)
+          }
+          editor.session.setState({ textEdit: { ...cur, runs } })
           setPanel((p) => (p?.whole ? null : p))
         }}
-        onBlur={() => editor.commitText()}
+        onBlur={(e) => {
+          // The focus went to a colour picker of the format bar or the text panel: still typing.
+          if ((e.relatedTarget as Element | null)?.closest('.tf-controls')) return
+          editor.commitText()
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
           const s = getSel(e.currentTarget)
@@ -349,32 +441,7 @@ export function TextEditor() {
           }}
           onMouseDown={(e) => e.preventDefault()}
         >
-          <div className="tf-row">
-            <button className={`tf-btn ${fmt.bold ? 'active' : ''}`} title={`${t('text.bold')} (Ctrl+B)`} onClick={() => toggle('bold')}>
-              <b>B</b>
-            </button>
-            <button className={`tf-btn ${fmt.italic ? 'active' : ''}`} title={`${t('text.italic')} (Ctrl+I)`} onClick={() => toggle('italic')}>
-              <i>I</i>
-            </button>
-            <button className={`tf-btn ${fmt.underline ? 'active' : ''}`} title={`${t('text.underline')} (Ctrl+U)`} onClick={() => toggle('underline')}>
-              <u>U</u>
-            </button>
-            <span className="tf-sep" />
-            <button className="tf-btn" title={t('text.smaller')} onClick={() => step(-1)}>
-              −
-            </button>
-            <span className="tf-size" title={t('text.size')}>
-              {Math.round(size)}
-            </span>
-            <button className="tf-btn" title={t('text.bigger')} onClick={() => step(1)}>
-              +
-            </button>
-          </div>
-          <div className="tf-row swatches">
-            {PEN_COLORS.map((c) => (
-              <button key={c} className={`swatch small ${fmt.color === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => apply({ color: c })} />
-            ))}
-          </div>
+          <TextFormatControls layout="mini" fmt={fmt} size={size} onFormat={apply} onClear={clear} onFocusAway={() => editor.commitText()} onMenu={() => bump((n) => n + 1)} />
           <div className="tf-hint">{panel.whole || !sel || sel.start === sel.end ? t('text.formatAll') : t('text.formatSel')}</div>
         </div>
       )}

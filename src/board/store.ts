@@ -25,9 +25,9 @@ import {
   type WorkspaceLayout,
   type WorkspacePresetId
 } from './workspaceLayout'
-import type { FullRun } from './engine/text'
+import { PLAIN, type FullRun } from './engine/text'
 import { moveStorageKey } from '../shared/legacyStorage'
-import type { BackgroundKind, LineCap, LineDash } from '@penrill/core/types'
+import type { BackgroundKind, LineCap, LineDash, TextAlign } from '@penrill/core/types'
 import { detectLanguage, type Lang } from './i18n'
 
 export type Tool = 'rectSelect' | 'select' | 'brushSelect' | 'move' | 'pen' | 'highlighter' | 'eraser' | 'pan' | 'shape' | 'text' | 'laser'
@@ -84,8 +84,56 @@ export interface TextEdit {
   /** Base size / colour: what new characters typed into an empty box get. */
   size: number
   color: string
+  /** The rest of the look new characters typed into an empty box get. */
+  fmt: TextLook
+  align: TextAlign
+  spacing: number
   runs: FullRun[]
 }
+
+/** Format flags and extra colours of text, beside its colour and size. */
+export type TextLook = typeof PLAIN
+
+/** How new text looks: what the text tool's panel sets before typing. */
+export interface TextStyle extends TextLook {
+  color: string
+  size: number
+  align: TextAlign
+  spacing: number
+}
+
+export const DEFAULT_TEXT_STYLE: TextStyle = { color: '#1e1e1e', size: 24, ...PLAIN, align: 'left', spacing: 1 }
+
+/** A saved text style with every field checked (older settings only had colour and size). */
+export function cleanTextStyle(v: unknown): TextStyle {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const str = (x: unknown): string => (typeof x === 'string' && /^#[0-9a-f]{3,8}$/i.test(x) ? x : '')
+  const color = str(o.color)
+  return {
+    color: color && color.toLowerCase() !== '#ffffff' ? color : DEFAULT_TEXT_STYLE.color,
+    size: typeof o.size === 'number' && o.size >= 4 && o.size <= 1000 ? o.size : DEFAULT_TEXT_STYLE.size,
+    bold: o.bold === true,
+    italic: o.italic === true,
+    underline: o.underline === true,
+    strike: o.strike === true,
+    script: o.script === 'sub' || o.script === 'sup' ? o.script : '',
+    highlight: str(o.highlight),
+    outline: str(o.outline),
+    align: o.align === 'center' || o.align === 'right' || o.align === 'justify' ? o.align : 'left',
+    spacing: typeof o.spacing === 'number' && o.spacing >= 1 && o.spacing <= 3 ? o.spacing : 1
+  }
+}
+
+/** The format fields of a text style (no colour / size). */
+export const lookOf = (s: TextLook): TextLook => ({
+  bold: s.bold,
+  italic: s.italic,
+  underline: s.underline,
+  strike: s.strike,
+  script: s.script,
+  highlight: s.highlight,
+  outline: s.outline
+})
 
 /**
  * A formula being built on the board (a new one, or an existing item while it's edited). Anchored
@@ -166,6 +214,8 @@ export const PEN_COLORS = [
 export const HIGHLIGHTER_COLORS = ['#ffe066', '#8ce99a', '#74c0fc', '#f783ac', '#ffa94d', '#b197fc']
 export const PEN_SIZES = [1.5, 3, 5, 8, 12]
 export const HIGHLIGHTER_SIZES = [12, 18, 26, 36]
+/** Text highlight (marker) colours. */
+export const TEXT_HIGHLIGHT_COLORS = ['#ffe066', '#8ce99a', '#66d9e8', '#f783ac', '#ffa94d', '#b197fc', '#ced4da']
 
 export interface Prefs {
   iPadFingerMode: IPadFingerMode
@@ -173,8 +223,8 @@ export interface Prefs {
   tabletPressure: boolean
   penButtons: PenButtons
   setPenButton: (which: keyof PenButtons, action: PenAction) => void
-  /** Colour and font size of new text. */
-  textStyle: { color: string; size: number }
+  /** How new text looks (colour, size, format, alignment, line spacing). */
+  textStyle: TextStyle
   /** Colour and font size of new formulas. */
   formulaStyle: { color: string; size: number }
   /** Formulas put on boards lately, newest first (the keypad's history). */
@@ -240,7 +290,7 @@ export const prefsStore = createStore<Prefs>()(
       tabletPressure: true,
       penButtons: DEFAULT_PEN_BUTTONS,
       setPenButton: (which, action) => set((s) => ({ penButtons: { ...s.penButtons, [which]: action } })),
-      textStyle: { color: '#1e1e1e', size: 24 },
+      textStyle: DEFAULT_TEXT_STYLE,
       formulaStyle: { color: '#1e1e1e', size: 32 },
       formulaHistory: [],
       graphPresets: [],
@@ -364,7 +414,8 @@ export const prefsStore = createStore<Prefs>()(
           penButtons: cleanPenButtons(p.penButtons),
           // White was removed from the palette: pens saved with it go back to black.
           ...(Array.isArray(p.pens) ? { pens: p.pens.map((pen) => (pen?.color?.toLowerCase() === '#ffffff' ? { ...pen, color: '#1e1e1e' } : pen)) } : {}),
-          ...(p.textStyle?.color?.toLowerCase() === '#ffffff' ? { textStyle: { ...p.textStyle, color: '#1e1e1e' } } : {}),
+          // White was removed from the palette too; older settings only had colour and size.
+          textStyle: cleanTextStyle(p.textStyle),
           theme: THEME_PREFS.includes(p.theme as ThemePref) ? (p.theme as ThemePref) : 'system',
           // On for new users; people who already had settings keep the board they picked by hand.
           linkBoardToTheme: typeof p.linkBoardToTheme === 'boolean' ? p.linkBoardToTheme : Object.keys(p).length === 0,

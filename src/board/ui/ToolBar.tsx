@@ -281,12 +281,16 @@ export function ToolBar({
   const buttonRefs = useRef<Partial<Record<PopoverKind, HTMLButtonElement | null>>>({})
   const anchorRef = useRef<HTMLElement | null>(null)
   const prevState = useRef({ tool, activePen })
+  /** A popover opened together with picking its tool (the text panel), which the tool change must not close. */
+  const openedWithTool = useRef<PopoverKind | null>(null)
 
   useEffect(() => {
     if (prevState.current.tool !== tool || prevState.current.activePen !== activePen) {
       prevState.current = { tool, activePen }
-      setOpenPopover(null)
+      const keep = openedWithTool.current
+      setOpenPopover((cur) => (cur && cur === keep ? cur : null))
     }
+    openedWithTool.current = null
   }, [tool, activePen])
 
   useEffect(() => {
@@ -620,11 +624,17 @@ export function ToolBar({
           aria-haspopup={popoverOptions ? 'dialog' : undefined}
           aria-expanded={popoverOptions ? openPopover === 'text' : undefined}
           onContextMenu={onContextOpen('text')}
+          // While text is being typed, opening its panel keeps the focus (and the selected words) in the text.
+          onMouseDown={(e) => {
+            if (editor.session.getState().textEdit) e.preventDefault()
+          }}
           onClick={() => {
             if (active && popoverOptions) togglePopover('text')
             else {
+              // The text panel (how new text will look) opens right away; placing text on the board closes it.
+              openedWithTool.current = popoverOptions ? 'text' : null
               setTool('text')
-              setOpenPopover(null)
+              setOpenPopover(popoverOptions ? 'text' : null)
             }
           }}
         />

@@ -8,7 +8,7 @@ import { isShapeKind, MAX_BASE, MIN_BASE } from '@penrill/core/shapes'
 import { turnedBBox } from '@penrill/core/geometry'
 import { bgPattern, isBackgroundKind, isChalk, SCHOOL_PATTERNS } from './surface'
 import { textBBox } from './text'
-import type { TextRun } from '@penrill/core/types'
+import type { TextAlign, TextRun } from '@penrill/core/types'
 import type {
   BackgroundKind,
   Camera,
@@ -52,10 +52,12 @@ export const FORMAT = 'inkboard'
  * 13 = special points marked on coordinate planes (`points`: extrema, roots, intersections).
  * 14 = tangents to circles (`tangent` constructions) and their marks (`tangentMarks`).
  * 15 = filled flat shapes (`fill` on shape items).
+ * 16 = richer text: strikethrough, sub / superscript, highlight and outline on text runs
+ *      (`strike`, `script`, `highlight`, `outline`), line alignment and spacing on texts (`align`, `spacing`).
  * Readers accept ≤ this; older apps refuse newer files instead of silently dropping data.
  * A file is stamped with the lowest version that can show it.
  */
-export const FORMAT_VERSION = 15
+export const FORMAT_VERSION = 16
 
 function needsV12Shape(spec: ShapeSpec | undefined): boolean {
   if (!spec) return false
@@ -78,8 +80,13 @@ function needsV12Shape(spec: ShapeSpec | undefined): boolean {
   )
 }
 
+/** Text formatting that version 16 added. */
+const richText = (t: TextItem): boolean =>
+  !!t.align || !!t.spacing || !!t.runs?.some((r) => r.strike || r.script || r.highlight || r.outline)
+
 /** Lowest format version that can represent these items without losing anything. */
 export function requiredVersion({ items, background }: Pick<BoardData, 'items' | 'background'>): number {
+  if (items.some((i) => i.type === 'text' && richText(i))) return 16
   if (items.some((i) => i.type === 'shape' && !!i.fill)) return 15
   if (items.some((i) => i.type === 'shape' && (!!i.tangentMarks || !!i.constructions?.some((c) => c.kind === 'tangent')))) return 14
   if (items.some((i) => i.type === 'graph' && !!i.points)) return 13
@@ -152,6 +159,8 @@ interface SerializedText {
   size: number
   color: string
   runs?: TextRun[]
+  align?: TextAlign
+  spacing?: number
   groupId?: string
   locked?: boolean
   rot?: number
@@ -335,6 +344,8 @@ export function deserializeBoard(file: BoardFile): BoardData {
       const t: TextItem = {
         type: 'text', id: s.id, z: s.z, x: s.x, y: s.y, text: s.text, size: s.size, color: noWhite(s.color),
         ...(readRuns(s.runs, s.text) ? { runs: readRuns(s.runs, s.text)! } : {}),
+        ...(s.align === 'center' || s.align === 'right' || s.align === 'justify' ? { align: s.align } : {}),
+        ...(typeof s.spacing === 'number' && s.spacing > 0 && s.spacing <= 5 && s.spacing !== 1 ? { spacing: s.spacing } : {}),
         ...(s.groupId ? { groupId: s.groupId } : {}),
         ...(s.locked ? { locked: true } : {}),
         ...readRot(s.rot),
@@ -660,6 +671,9 @@ function readRuns(v: unknown, text: string): TextRun[] | null {
     if (r.bold === true) o.bold = true
     if (r.italic === true) o.italic = true
     if (r.underline === true) o.underline = true
+    if (r.strike === true) o.strike = true
+    if (r.script === 'sub' || r.script === 'sup') o.script = r.script
+    for (const k of ['highlight', 'outline'] as const) if (typeof r[k] === 'string' && r[k]) o[k] = r[k] as string
     out.push(o)
   }
   return out.map((r) => r.text).join('') === text ? out : null

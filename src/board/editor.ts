@@ -18,14 +18,14 @@ import { applyXform, isIdentity, unionBBox, xformBBox, xformPoint, type Xform } 
 import { bgPattern, withPattern } from './engine/surface'
 import { COMPASS_CELL } from './engine/compass'
 import { CM } from './engine/straightedge'
-import { formatAll, formatRange, fullRuns, textBBox, textFields, trimRunsEnd } from './engine/text'
+import { caseRange, formatAll, formatRange, fullRuns, PLAIN, textBBox, textFields, trimRunsEnd, type CaseMode, type FormatPatch } from './engine/text'
 import { isBlank } from '@penrill/math/formula'
 import { formulaBBox, formulaBox } from './engine/formulatype'
-import type { BBox, Camera, FormulaItem, GraphItem, GraphParams, GraphPoints, PlotFn, ImageItem, Item, LineCap, LineDash, ShapeItem, ShapeSpec, StrokeItem, TextFormat, TextItem } from '@penrill/core/types'
+import type { BBox, Camera, FormulaItem, GraphItem, GraphParams, GraphPoints, PlotFn, ImageItem, Item, LineCap, LineDash, ShapeItem, ShapeSpec, StrokeItem, TextAlign, TextItem } from '@penrill/core/types'
 import { translate, type MessageKey } from './i18n'
 import { FeatureRegistry, type FeatureModule } from './registry'
 import { createSessionStore, type Session } from './session'
-import { FORMULA_HISTORY, prefsStore } from './store'
+import { FORMULA_HISTORY, lookOf, prefsStore } from './store'
 import { isSelectTool } from './toolbarLayout'
 
 const CLIPBOARD_MIME = 'application/x-penrill'
@@ -281,8 +281,11 @@ export class Editor {
   /** Start typing new text with its top-left corner at a board point. */
   startText(x: number, y: number): void {
     this.commitText()
-    const { color, size } = prefsStore.getState().textStyle
-    this.session.setState({ textEdit: { x, y, size, color, runs: [] }, selectedIds: [] })
+    const st = prefsStore.getState().textStyle
+    this.session.setState({
+      textEdit: { x, y, size: st.size, color: st.color, fmt: lookOf(st), align: st.align, spacing: st.spacing, runs: [] },
+      selectedIds: []
+    })
   }
 
   /** Edit an existing text item in place (it's hidden on the board meanwhile). */
@@ -290,7 +293,17 @@ export class Editor {
     if (item.locked) return
     this.commitText()
     this.session.setState({
-      textEdit: { id: item.id, x: item.x, y: item.y, size: item.size, color: item.color, runs: fullRuns(item) },
+      textEdit: {
+        id: item.id,
+        x: item.x,
+        y: item.y,
+        size: item.size,
+        color: item.color,
+        fmt: { ...PLAIN },
+        align: item.align ?? 'left',
+        spacing: item.spacing ?? 1,
+        runs: fullRuns(item)
+      },
       selectedIds: []
     })
     this.invalidate(true)
@@ -301,14 +314,26 @@ export class Editor {
     const te = this.session.getState().textEdit
     if (!te) return
     this.session.setState({ textEdit: null })
-    const fields = textFields(trimRunsEnd(te.runs), te)
+    const fields = {
+      ...textFields(trimRunsEnd(te.runs), te),
+      ...(te.align !== 'left' ? { align: te.align } : {}),
+      ...(te.spacing !== 1 ? { spacing: te.spacing } : {})
+    }
     const old = te.id ? (this.scene.getById([te.id])[0] as TextItem | undefined) : undefined
     if (!fields.text) {
       if (old) this.scene.remove([old])
       else this.invalidate(true)
       return
     }
-    if (old && old.text === fields.text && old.color === fields.color && old.size === fields.size && JSON.stringify(old.runs) === JSON.stringify(fields.runs)) {
+    if (
+      old &&
+      old.text === fields.text &&
+      old.color === fields.color &&
+      old.size === fields.size &&
+      old.align === fields.align &&
+      old.spacing === fields.spacing &&
+      JSON.stringify(old.runs) === JSON.stringify(fields.runs)
+    ) {
       return this.invalidate(true)
     }
     const item: TextItem = {
@@ -328,12 +353,34 @@ export class Editor {
     else this.scene.add([item])
   }
 
-  /** Format the whole text being typed (text tool options while editing). */
-  formatEditingText(patch: TextFormat): void {
+  /**
+   * Format the text being typed: the characters [start, end) when given and not empty, else the whole
+   * text, which also changes what newly typed characters get.
+   */
+  formatEditingText(patch: FormatPatch, range?: { start: number; end: number } | null): void {
     const te = this.session.getState().textEdit
     if (!te) return
-    const runs = formatRange(te.runs, 0, Infinity, patch)
-    this.session.setState({ textEdit: { ...te, ...(patch.color ? { color: patch.color } : {}), ...(patch.size ? { size: patch.size } : {}), runs } })
+    const part = range && range.start < range.end
+    const runs = formatRange(te.runs, part ? range.start : 0, part ? range.end : Infinity, patch)
+    if (part) return this.session.setState({ textEdit: { ...te, runs } })
+    const { color, size, ...look } = patch
+    const fmt = { ...te.fmt }
+    for (const [k, v] of Object.entries(look)) if (v !== undefined) (fmt as Record<string, unknown>)[k] = v
+    this.session.setState({ textEdit: { ...te, ...(color ? { color } : {}), ...(size ? { size } : {}), fmt, runs } })
+  }
+
+  /** Paragraph settings of the text being typed (alignment, line spacing). */
+  setEditingParagraph(patch: { align?: TextAlign; spacing?: number }): void {
+    const te = this.session.getState().textEdit
+    if (te) this.session.setState({ textEdit: { ...te, ...patch } })
+  }
+
+  /** Change the letter case of the text being typed: [start, end) when given and not empty, else all of it. */
+  caseEditingText(mode: CaseMode, range?: { start: number; end: number } | null): void {
+    const te = this.session.getState().textEdit
+    if (!te) return
+    const part = range && range.start < range.end
+    this.session.setState({ textEdit: { ...te, runs: caseRange(te.runs, part ? range.start : 0, part ? range.end : Infinity, mode) } })
   }
 
   /** Paste plain text as a text item in the middle of the view. */
@@ -353,7 +400,7 @@ export class Editor {
   }
 
   /** Change colour / size / bold / italic / underline of the selected text items as a whole (undoable). */
-  restyleText(patch: TextFormat): void {
+  restyleText(patch: FormatPatch): void {
     const texts = this.selectedItems().filter((i): i is TextItem => i.type === 'text' && !i.locked)
     if (!texts.length) return
     this.scene.replace(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { canFill, canHaveEnds } from '../editor'
 import { SELECTION_PAD } from '../engine/renderer'
 import { editableShape } from '@penrill/core/shapeItems'
@@ -10,6 +10,7 @@ import { DuplicateIcon, FitIcon, FormulaIcon, FunctionIcon, GearIcon, GroupIcon,
 import { LineStyleControls, SizeSlider } from './LineStyle'
 import { fitBox, screenArea } from './dock'
 import { Popover } from './Popover'
+import { ColorSwatches } from './ColorSwatches'
 import { useEditor, useSession } from '../editorContext'
 
 /** Small floating action bar above the current selection (like Whiteboard's context menu). */
@@ -218,47 +219,6 @@ export function SelectionToolbar({ actions }: { actions?: (side: 'above' | 'belo
 /** Fill choices: white, the light highlighter tints, then the pen colours (any other one via the picker). */
 const FILL_COLORS = ['#ffffff', ...HIGHLIGHTER_COLORS, ...PEN_COLORS]
 
-/**
- * A row of colour swatches plus a picker for any other colour. `none` adds a "no colour" (transparent)
- * swatch first, which picks null.
- */
-function ColorSwatches({
-  colors,
-  value,
-  onPick,
-  none
-}: {
-  colors: readonly string[]
-  value: string | undefined
-  onPick: (c: string | null) => void
-  none?: boolean
-}) {
-  const t = useT()
-  const pick = onPick
-  const custom = !!value && !colors.some((c) => c.toLowerCase() === value.toLowerCase())
-  const input = useRef<HTMLInputElement>(null)
-  const pickRef = useRef(pick)
-  pickRef.current = pick
-  // The picker reports every move while open; only the colour it closes on is applied (one undo step).
-  useEffect(() => {
-    const el = input.current
-    if (!el) return
-    const change = (): void => pickRef.current(el.value)
-    el.addEventListener('change', change)
-    return () => el.removeEventListener('change', change)
-  }, [])
-  return (
-    <div className="swatches">
-      {none && <button className={`swatch no-color ${!value ? 'active' : ''}`} title={t('sel.noFill')} onClick={() => pick(null)} />}
-      {colors.map((c) => (
-        <button key={c} className={`swatch ${value?.toLowerCase() === c.toLowerCase() ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => pick(c)} />
-      ))}
-      <label className={`swatch other-color ${custom ? 'active' : ''}`} title={t('sel.otherColor')} style={custom ? { background: value } : undefined}>
-        <input ref={input} type="color" defaultValue={value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#1971c2'} />
-      </label>
-    </div>
-  )
-}
 
 /** Bold / italic / underline for whole text items (lit when every character has it). */
 function TextFormatButtons({ text }: { text: TextItem }) {

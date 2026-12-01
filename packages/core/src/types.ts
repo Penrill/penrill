@@ -199,7 +199,17 @@ export interface TextFormat {
   bold?: boolean
   italic?: boolean
   underline?: boolean
+  strike?: boolean
+  /** Subscript or superscript: smaller letters below / above the line. */
+  script?: 'sub' | 'sup'
+  /** Marker colour behind the letters ('' / unset = none). */
+  highlight?: string
+  /** Outline (contour) colour drawn around the letters ('' / unset = none). */
+  outline?: string
 }
+
+/** Paragraph settings of a whole text item. */
+export type TextAlign = 'left' | 'center' | 'right' | 'justify'
 
 /** A piece of text with one formatting (may contain line breaks). */
 export interface TextRun extends TextFormat {
@@ -218,6 +228,10 @@ export interface TextItem extends ItemBase, Turnable {
   size: number
   color: string
   runs?: TextRun[]
+  /** Line alignment inside the text's box (unset = left). */
+  align?: TextAlign
+  /** Line spacing as a multiple of the normal one (unset = 1). */
+  spacing?: number
 }
 
 /**

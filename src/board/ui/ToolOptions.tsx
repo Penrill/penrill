@@ -4,10 +4,13 @@ import clsx from 'clsx'
 import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useEditor, useSession } from '../editorContext'
-import { TEXT_SIZES } from '../engine/text'
+import { commonFormat, TEXT_SIZES, type CaseMode, type FormatPatch } from '../engine/text'
 import { useT } from '../i18n'
 import { shortcutKey } from '../shortcuts'
-import { HIGHLIGHTER_COLORS, HIGHLIGHTER_SIZES, PEN_COLORS, PEN_SIZES, type InkSlot, prefsStore, usePrefs } from '../store'
+import { DEFAULT_TEXT_STYLE, HIGHLIGHTER_COLORS, HIGHLIGHTER_SIZES, lookOf, PEN_COLORS, PEN_SIZES, type InkSlot, prefsStore, usePrefs } from '../store'
+import type { TextAlign } from '@penrill/core/types'
+import { TextFormatControls } from './TextFormatControls'
+import { useTextSelection } from './textSelection'
 import type { SelectToolId } from '../toolbarLayout'
 import { allPlacedTools, flyoutAnchor, isVerticalDock, type OptionsDock } from '../workspaceLayout'
 import { Bar, BarDivider, FlyoutPanel, PanelTitle, Segmented, ToolButton } from './chrome'
@@ -255,51 +258,71 @@ function TextOptions({ edge }: { edge: OptionsDock }) {
         ))}
       </div>
       <BarDivider vertical={!vertical} />
-      <More label={t('options.textSize')} edge={edge}>
-        <SizeSlider value={style.size} max={160} onChange={(size) => set({ size })} live />
+      <More label={t('text.forNew')} edge={edge}>
+        <TextStylePanel />
       </More>
     </>
   )
 }
 
-/** Popover card version of text options (used when optionsMode === 'popover'). */
-export function TextOptionsCard() {
+/**
+ * The text tool's formatting panel (like Word's Home ribbon): how new text will look before it is
+ * typed. While text is being typed it also formats the selected characters (or the whole text).
+ */
+export function TextStylePanel() {
   const editor = useEditor()
   const t = useT()
   const style = usePrefs((s) => s.textStyle)
-  const set = (patch: Partial<typeof style>): void => {
+  const te = useSession((s) => s.textEdit)
+  const sel = useTextSelection()
+  const part = te && sel && sel.start < sel.end ? sel : null
+  const fmt: FormatPatch = te && part ? commonFormat(te.runs, part.start, part.end) : style
+  const size = fmt.size ?? (te?.runs.length ? Math.min(...te.runs.map((r) => r.size)) : style.size)
+  const setStyle = (patch: Partial<typeof style>): void => {
     prefsStore.setState((s) => ({ textStyle: { ...s.textStyle, ...patch } }))
-    editor.formatEditingText(patch)
+  }
+  const onFormat = (patch: FormatPatch): void => {
+    if (!part) setStyle(patch)
+    editor.formatEditingText(patch, part)
+  }
+  const onParagraph = (patch: { align?: TextAlign; spacing?: number }): void => {
+    setStyle(patch)
+    editor.setEditingParagraph(patch)
+  }
+  const onCase = (mode: CaseMode): void => editor.caseEditingText(mode, part)
+  const onClear = (): void => {
+    if (part) return editor.formatEditingText({ color: style.color, size: style.size, ...lookOf(style) }, part)
+    // Nothing selected: the new-text look goes back to the plain default.
+    const d = DEFAULT_TEXT_STYLE
+    prefsStore.setState({ textStyle: d })
+    editor.formatEditingText({ color: d.color, size: d.size, ...lookOf(d) })
+    editor.setEditingParagraph({ align: d.align, spacing: d.spacing })
   }
   return (
-    <div className="w-64">
+    <TextFormatControls
+      layout="ribbon"
+      fmt={fmt}
+      size={size}
+      align={te?.align ?? style.align}
+      spacing={te?.spacing ?? style.spacing}
+      onFormat={onFormat}
+      onParagraph={onParagraph}
+      onCase={onCase}
+      caseDisabled={!te}
+      onClear={onClear}
+      onFocusAway={() => editor.commitText()}
+      footer={<div className="tf-hint">{part ? t('text.formatSel') : te ? t('text.formatAll') : t('text.forNew')}</div>}
+    />
+  )
+}
+
+/** Popover card version of text options (used when optionsMode === 'popover'). */
+export function TextOptionsCard() {
+  const t = useT()
+  return (
+    <div className="w-80">
       <PanelTitle>{t('insert.text')}</PanelTitle>
-      <Swatches colors={PEN_COLORS} value={style.color} onChange={(color) => set({ color })} grid />
-      <div
-        role="radiogroup"
-        aria-label={t('options.textSize')}
-        className="mt-2.5 flex items-center justify-between border-t border-zinc-950/10 pt-2.5 dark:border-white/10"
-      >
-        {TEXT_SIZES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            role="radio"
-            aria-checked={style.size === s}
-            title={`${s}`}
-            onClick={() => set({ size: s })}
-            className={clsx(
-              'flex size-8 items-center justify-center rounded-lg font-semibold text-zinc-700 dark:text-zinc-200',
-              style.size === s ? 'bg-blue-500/12 ring-1 ring-blue-500/40 ring-inset dark:bg-blue-500/25' : 'hover:bg-zinc-950/5 dark:hover:bg-white/10'
-            )}
-          >
-            <span style={{ fontSize: 9 + s / 4 }}>A</span>
-          </button>
-        ))}
-      </div>
-      <div className="mt-2">
-        <SizeSlider value={style.size} max={160} onChange={(size) => set({ size })} live />
-      </div>
+      <TextStylePanel />
     </div>
   )
 }

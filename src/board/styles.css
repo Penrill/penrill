@@ -1417,6 +1417,162 @@ button:disabled {
   color: var(--muted);
   text-align: center;
 }
+/* Word-style text formatting buttons (mini bar over selected words, text tool panel) */
+.tf-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tf-controls .tf-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tf-controls .tf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--text);
+}
+.tf-controls .tf-btn:hover:not(:disabled) {
+  background: var(--hover);
+}
+.tf-controls .tf-btn.active {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+.tf-controls .tf-btn:disabled {
+  opacity: 0.4;
+}
+.tf-controls .tf-grow {
+  flex: 1;
+}
+.tf-controls .tf-sizebox {
+  min-width: 52px;
+  justify-content: space-between;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.tf-controls .tf-size {
+  min-width: 24px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.tf-controls .tf-chevron {
+  opacity: 0.7;
+}
+.tf-controls .tf-split {
+  display: inline-flex;
+  border-radius: 8px;
+}
+.tf-controls .tf-split .tf-btn:first-child {
+  border-radius: 8px 0 0 8px;
+  padding-right: 3px;
+}
+.tf-controls .tf-split .tf-arrow {
+  min-width: 16px;
+  padding: 0 2px;
+  border-radius: 0 8px 8px 0;
+}
+.tf-controls .tf-split .tf-btn:only-child {
+  border-radius: 8px;
+}
+.tf-controls .tf-colored {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.tf-controls .tf-bar {
+  width: 18px;
+  height: 4px;
+  border-radius: 1px;
+  box-shadow: inset 0 0 0 1px var(--swatch-ring);
+}
+.tf-controls .tf-a {
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 14px;
+}
+.tf-controls .tf-a-outline {
+  color: transparent;
+  -webkit-text-stroke: 1.2px var(--primary-text);
+  font-size: 17px;
+}
+.tf-controls .tf-case {
+  font-size: 14px;
+}
+.tf-controls .tf-script {
+  font-size: 14px;
+}
+.tf-controls .tf-script sub,
+.tf-controls .tf-script sup {
+  font-size: 9px;
+}
+.tf-controls .tf-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 3px 4px;
+  background: var(--line);
+}
+.tf-controls .tf-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.tf-controls .tf-menu .swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 260px;
+}
+.tf-controls .tf-menu .swatch.small {
+  width: 20px;
+  height: 20px;
+}
+.tf-controls .tf-size-grid {
+  display: grid;
+  grid-template-columns: repeat(6, auto);
+  gap: 2px;
+}
+.tf-controls .tf-size-grid .tf-btn {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tf-controls .tf-list {
+  gap: 1px;
+}
+.tf-controls .tf-list .tf-btn {
+  justify-content: flex-start;
+  font-size: 13px;
+  padding: 0 10px;
+}
+.tf-controls .tf-spacing {
+  display: grid;
+  grid-template-columns: repeat(6, auto);
+}
+.tf-controls .tf-spacing .tf-btn {
+  justify-content: center;
+  padding: 0 4px;
+}
+.tf-controls .tf-hint {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+.tf-ribbon {
+  min-width: 260px;
+}
 .swatch.small {
   width: 22px;
   height: 22px;
