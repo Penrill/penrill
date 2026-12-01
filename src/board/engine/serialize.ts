@@ -54,7 +54,8 @@ export const FORMAT = 'inkboard'
  * 15 = filled flat shapes (`fill` on shape items).
  * 16 = richer text: strikethrough, sub / superscript, highlight and outline on text runs
  *      (`strike`, `script`, `highlight`, `outline`), line alignment and spacing on texts (`align`, `spacing`).
- * 17 = marked centres of incircles and circumcircles (`center` on those constructions).
+ * 17 = marked centres of incircles and circumcircles (`center` on those constructions), colours picked
+ *      for a triangle's bisectors, medians and altitudes (`constructionColors` on shape items).
  * Readers accept ≤ this; older apps refuse newer files instead of silently dropping data.
  * A file is stamped with the lowest version that can show it.
  */
@@ -87,7 +88,7 @@ const richText = (t: TextItem): boolean =>
 
 /** Lowest format version that can represent these items without losing anything. */
 export function requiredVersion({ items, background }: Pick<BoardData, 'items' | 'background'>): number {
-  if (items.some((i) => i.type === 'shape' && !!i.constructions?.some((c) => (c.kind === 'incircle' || c.kind === 'circumcircle') && c.center))) return 17
+  if (items.some((i) => i.type === 'shape' && (!!i.constructionColors || !!i.constructions?.some((c) => (c.kind === 'incircle' || c.kind === 'circumcircle') && c.center)))) return 17
   if (items.some((i) => i.type === 'text' && richText(i))) return 16
   if (items.some((i) => i.type === 'shape' && !!i.fill)) return 15
   if (items.some((i) => i.type === 'shape' && (!!i.tangentMarks || !!i.constructions?.some((c) => c.kind === 'tangent')))) return 14
@@ -199,6 +200,7 @@ interface SerializedShape {
   lengths?: string[]
   constructions?: ShapeConstruction[]
   tangentMarks?: TangentMarks
+  constructionColors?: Record<string, string>
   groupId?: string
   locked?: boolean
   rot?: number
@@ -259,7 +261,7 @@ export function serializeBoard(data: BoardData): BoardFile {
       }
     }
     if (it.type === 'shape') {
-      const { id, z, tool, color, fill, size, dash, startCap, endCap, geo, labels, angles, lengths, constructions, tangentMarks, groupId, locked, rot } = it
+      const { id, z, tool, color, fill, size, dash, startCap, endCap, geo, labels, angles, lengths, constructions, tangentMarks, constructionColors, groupId, locked, rot } = it
       return {
         type: 'shape',
         id,
@@ -277,6 +279,7 @@ export function serializeBoard(data: BoardData): BoardFile {
         ...(lengths?.length ? { lengths } : {}),
         ...(constructions?.length ? { constructions } : {}),
         ...(tangentMarks ? { tangentMarks } : {}),
+        ...(constructionColors ? { constructionColors } : {}),
         ...(groupId ? { groupId } : {}),
         ...(locked ? { locked } : {}),
         ...(rot ? { rot } : {})
@@ -376,6 +379,7 @@ export function deserializeBoard(file: BoardFile): BoardData {
       const lengths = readIdList(s.lengths)
       const constructions = readConstructions(s.constructions)
       const tangentMarks = readTangentMarks(s.tangentMarks)
+      const constructionColors = readConstructionColors(s.constructionColors, constructions)
       const item: ShapeItem = {
         type: 'shape',
         id: s.id,
@@ -393,6 +397,7 @@ export function deserializeBoard(file: BoardFile): BoardData {
         ...(lengths ? { lengths } : {}),
         ...(constructions ? { constructions } : {}),
         ...(tangentMarks ? { tangentMarks } : {}),
+        ...(constructionColors ? { constructionColors } : {}),
         ...(s.groupId ? { groupId: s.groupId } : {}),
         ...(s.locked ? { locked: true } : {}),
         ...readRot(s.rot),
@@ -593,6 +598,15 @@ function readConstructions(v: unknown): ShapeConstruction[] | undefined {
 }
 
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** Picked construction colours: valid colours of constructions the shape has, anything else dropped. */
+function readConstructionColors(v: unknown, constructions: ShapeConstruction[] | undefined): Record<string, string> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !constructions) return undefined
+  const ids = new Set(constructions.map((c) => c.id))
+  const out: Record<string, string> = {}
+  for (const [k, c] of Object.entries(v as Record<string, unknown>)) if (ids.has(k) && isColor(c)) out[k] = c
+  return Object.keys(out).length ? out : undefined
+}
 
 /** Only the switched-off marks are kept; anything else means "shown". */
 function readTangentMarks(v: unknown): TangentMarks | undefined {

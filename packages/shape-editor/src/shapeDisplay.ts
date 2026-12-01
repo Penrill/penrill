@@ -1,10 +1,12 @@
-import { evaluateShape } from '@penrill/core/shapeEval'
+import { evaluateShape, type EvalConstruction } from '@penrill/core/shapeEval'
 import type { LineCap, LineDash, ShapeItem, Vec2 } from '@penrill/core/types'
 import { PAPER, type Point2, type Prim } from '@penrill/render/display'
 import { formatShapeLength, type ShapeAnnotationFormat } from './annotations'
 
 const SANS_FONT = 'system-ui, -apple-system, sans-serif'
 const MATH_FONT = 'Georgia, "Times New Roman", serif'
+
+type EvalSegment = EvalConstruction['segments'][number]
 
 function dashPattern(dash: LineDash | undefined, width: number): number[] | undefined {
   if (!dash) return undefined
@@ -154,34 +156,38 @@ export function shapeDisplay(item: ShapeItem, fmt: ShapeAnnotationFormat): Prim 
   }
 
   // 3. Geometric construction segments (altitudes, medians, bisectors, diagonals, midlines, circles, apothems, axes).
-  for (const c of ev.constructions) {
-    for (const seg of c.segments) {
-      if (seg.pts.length < 2) continue
-      const w = seg.thin ? auxW : Math.max(1.4, size * 0.85)
-      const dash = dashPattern(seg.dash, w)
-      if (seg.pts.length === 2) {
-        children.push({
-          kind: 'line',
-          x1: seg.pts[0][0],
-          y1: seg.pts[0][1],
-          x2: seg.pts[1][0],
-          y2: seg.pts[1][1],
-          width: w,
-          color,
-          ...(dash ? { dash } : {})
-        })
-      } else {
-        children.push({
-          kind: 'polyline',
-          pts: seg.pts as Point2[],
-          width: w,
-          color,
-          join: 'round',
-          ...(dash ? { dash } : {})
-        })
-      }
+  // Coloured segments (groups of equal marks) are drawn later, above the shape's own edges and the
+  // plain constructions, so a line in the shape's colour never covers them; a glowing one gets a
+  // soft wide halo under it.
+  const segPrims = (seg: EvalSegment): Prim[] => {
+    const out: Prim[] = []
+    if (seg.pts.length < 2) return out
+    // A coloured segment often lies on an edge (tangent segments on a polygon's sides): a bit wider, it covers it.
+    const w = seg.thin ? auxW : seg.color ? Math.max(1.6, size * 1.2) : Math.max(1.4, size * 0.85)
+    const dash = dashPattern(seg.dash, w)
+    const segColor = seg.color ?? color
+    const stroke = (width: number, withDash: boolean): Prim =>
+      seg.pts.length === 2
+        ? {
+            kind: 'line',
+            x1: seg.pts[0][0],
+            y1: seg.pts[0][1],
+            x2: seg.pts[1][0],
+            y2: seg.pts[1][1],
+            width,
+            color: segColor,
+            ...(withDash && dash ? { dash } : {})
+          }
+        : { kind: 'polyline', pts: seg.pts as Point2[], width, color: segColor, join: 'round', ...(withDash && dash ? { dash } : {}) }
+    if (seg.glow) {
+      out.push({ kind: 'group', opacity: 0.16, children: [stroke(w + 10 + size * 2, false)] })
+      out.push({ kind: 'group', opacity: 0.28, children: [stroke(w + 4 + size, false)] })
     }
+    out.push(stroke(w, true))
+    return out
   }
+  const allSegs = ev.constructions.flatMap((c) => c.segments)
+  for (const seg of allSegs) if (!seg.color) children.push(...segPrims(seg))
 
   // 4. Primary visible edges, curves, arrow decorations, and line end caps.
   for (const e of ev.edges) {
@@ -212,6 +218,7 @@ export function shapeDisplay(item: ShapeItem, fmt: ShapeAnnotationFormat): Prim 
     if (dec.length < 2) continue
     children.push({ kind: 'polyline', pts: dec as Point2[], width: size, color, join: 'round' })
   }
+  for (const seg of allSegs) if (seg.color) children.push(...segPrims(seg))
   if (item.geo.kind === 'line' && ev.edges[0]) {
     const e = ev.edges[0]
     children.push(...capPrims(e.a, e.b, item.startCap, color, size))
@@ -222,7 +229,7 @@ export function shapeDisplay(item: ShapeItem, fmt: ShapeAnnotationFormat): Prim 
   for (const c of ev.constructions) {
     if (!c.dots) continue
     for (const d of c.dots) {
-      children.push({ kind: 'circle', cx: d.pos[0], cy: d.pos[1], r: d.r ?? Math.max(2.6, size * 1.15), fill: color })
+      children.push({ kind: 'circle', cx: d.pos[0], cy: d.pos[1], r: d.r ?? Math.max(2.6, size * 1.15), fill: d.color ?? color })
     }
   }
 

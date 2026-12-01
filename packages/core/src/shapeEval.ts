@@ -1,5 +1,6 @@
 import type { BBox, LineDash, ShapeConstruction, ShapeGeometry, ShapeItem, TangentMarks, Vec2, Vec3 } from './types'
 import { is3D } from './shapes'
+import { colorConstructions } from './constructionColors'
 import { evaluate2dShape } from './shapeEval2d'
 import { evaluate3dShape } from './shapeEval3d'
 
@@ -51,9 +52,10 @@ export interface EvalCurve {
 export interface EvalConstruction {
   id: string
   kind: ShapeConstruction['kind']
-  segments: { pts: Vec2[]; dash?: LineDash; thin?: boolean }[]
+  /** `color` overrides the shape's colour (drawn above the plain ones); `glow` adds a soft halo under it. */
+  segments: { pts: Vec2[]; dash?: LineDash; thin?: boolean; color?: string; glow?: boolean }[]
   fills?: { pts: Vec2[]; opacity: number }[]
-  dots?: { pos: Vec2; r?: number }[]
+  dots?: { pos: Vec2; r?: number; color?: string }[]
   length?: number
   lengthAnchor?: [Vec2, Vec2]
   label?: { text: string; pos: Vec2; awayFrom: Vec2 }
@@ -85,6 +87,7 @@ export interface ShapeEvalInput {
   geo: ShapeGeometry
   size?: number
   constructions?: readonly ShapeConstruction[]
+  constructionColors?: Readonly<Record<string, string>>
   tangentMarks?: TangentMarks
 }
 
@@ -118,9 +121,10 @@ export function boundsOfPaths(paths: readonly (readonly Vec2[])[], fallback: Vec
 export function evaluateShape(input: ShapeItem | ShapeEvalInput): EvaluatedShape {
   const size = input.size ?? 2
   const constructions = input.constructions ?? []
-  return is3D(input.geo.kind)
+  const ev = is3D(input.geo.kind)
     ? evaluate3dShape(input.geo, constructions, size)
     : evaluate2dShape(input.geo, constructions, size, input.tangentMarks)
+  return colorConstructions(ev, input.geo, input.constructionColors)
 }
 
 /** Accurate board bounding box for a ShapeItem (padded for stroke width and active labels/measurements). */

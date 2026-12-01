@@ -328,6 +328,8 @@ export interface ShapeItem extends ItemBase, Turnable {
   constructions?: ShapeConstruction[]
   /** Which marks the circle's tangents get (absent = all of them). */
   tangentMarks?: TangentMarks
+  /** Colours picked for single constructions (a triangle's bisectors, medians, altitudes), keyed by construction id. */
+  constructionColors?: Record<string, string>
 }
 
 /** Marks drawn with a circle's tangents; each one is on unless set to false. */

@@ -114,13 +114,20 @@ export function isCustomizedShapeItem(item: ShapeItem): boolean {
 /** Return an updated ShapeItem with freshly recomputed bbox and pruned empty optional fields. */
 export function withShapeUpdate(
   item: ShapeItem,
-  patch: Partial<Pick<ShapeItem, 'geo' | 'labels' | 'angles' | 'lengths' | 'constructions' | 'tangentMarks' | 'rot' | 'color' | 'size' | 'dash' | 'startCap' | 'endCap'>>
+  patch: Partial<Pick<ShapeItem, 'geo' | 'labels' | 'angles' | 'lengths' | 'constructions' | 'constructionColors' | 'tangentMarks' | 'rot' | 'color' | 'size' | 'dash' | 'startCap' | 'endCap'>>
 ): ShapeItem {
   const next: ShapeItem = { ...item, ...patch }
   if (next.labels && Object.keys(next.labels).length === 0) delete next.labels
   if (next.angles && next.angles.length === 0) delete next.angles
   if (next.lengths && next.lengths.length === 0) delete next.lengths
   if (next.constructions && next.constructions.length === 0) delete next.constructions
+  if (next.constructionColors) {
+    // Colours of constructions that are gone go with them.
+    const ids = new Set((next.constructions ?? []).map((c) => c.id))
+    const kept = Object.entries(next.constructionColors).filter(([id]) => ids.has(id))
+    if (kept.length) next.constructionColors = Object.fromEntries(kept)
+    else delete next.constructionColors
+  }
   next.bbox = shapeBBox(next)
   return next
 }

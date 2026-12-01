@@ -37,6 +37,7 @@ import { useEditor, useSession } from '../../editorContext'
 import { useT, type MessageKey } from '../../i18n'
 import { usePrefs } from '../../store'
 import { PanelTitle, Segmented } from '../../ui/chrome'
+import { LineColors } from './LineColors'
 import { removeTangent } from './tangentTool'
 
 /** The groups of marks a circle's tangents can show, each with its checkbox. */
@@ -535,6 +536,8 @@ export function ShapeItemEditorControls({
           </div>
         </>
       )}
+
+      <LineColors item={item} onChange={onChange} />
 
       {item.geo.kind === 'ellipse' && (
         <>
