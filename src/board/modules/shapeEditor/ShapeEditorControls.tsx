@@ -18,6 +18,7 @@ import {
   rotate3dMat
 } from '@penrill/core/shapeEval3d'
 import { shapeEdges, shapePolygonVertices } from '@penrill/core/shapes'
+import { cyclicKey, incircleKey } from '@penrill/core/circleMarks'
 import { ellipseFrame, layTangents, marksOn, pairColor, tangentLetter, type TangentConstruction } from '@penrill/core/tangents'
 import type { ShapeItem, ShapeSpec, TangentMarks, Vec3 } from '@penrill/core/types'
 import {
@@ -440,6 +441,22 @@ export function ShapeItemEditorControls({
       : []
 
   const ev = evaluateShape(item)
+  // Colour rows for the facts drawn with a polygon's circles (only those actually drawn).
+  const corners = ev.vertices.filter((v) => v.role !== 'inner')
+  const letterOf = (v: (typeof corners)[number]): string => item.labels?.[v.id] ?? v.defaultLabel
+  const drawn = (kind: 'incircle' | 'circumcircle'): boolean =>
+    ev.constructions.some((c) => c.kind === kind && c.segments.some((sg) => !!sg.color))
+  const circleRows = [
+    ...(drawn('incircle')
+      ? corners.map((v, i) => ({ key: incircleKey(v.id), label: t('shapes.tangentsFrom', { v: letterOf(v) }), color: pairColor(item.pairColors, incircleKey(v.id), i) }))
+      : []),
+    ...(drawn('circumcircle') && corners.length === 4
+      ? ([[0, 2], [1, 3]] as const).map(([a, b], i) => {
+          const key = cyclicKey(corners[a].id, corners[b].id)
+          return { key, label: `∠${letterOf(corners[a])} + ∠${letterOf(corners[b])} = 180°`, color: pairColor(item.pairColors, key, i) }
+        })
+      : [])
+  ]
   const gizmoOn = gizmoOverride !== null ? gizmoOverride : gizmoDefault
   const actions = availableWholeShapeActions(item)
   const cornerVerts = ev.vertices.filter((v) => v.angleDeg !== undefined && v.role !== 'inner')
@@ -544,6 +561,7 @@ export function ShapeItemEditorControls({
                 </div>
               ))}
             </div>
+            <PairColors item={item} rows={circleRows} onChange={onChange} />
           </div>
         </>
       )}

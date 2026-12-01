@@ -57,10 +57,12 @@ export const FORMAT = 'inkboard'
  * 17 = marked centres of incircles and circumcircles (`center` on those constructions), colours picked
  *      for a triangle's bisectors, medians and altitudes (`constructionColors` on shape items).
  * 18 = colours picked for groups of equal marks on shapes (`pairColors`), such as equal tangent segments PA = PB.
+ * 19 = picked colours for a polygon's circle facts: tangent segments to the incircle from each vertex
+ *      (`pairColors` keys `inc:<vertex>`) and opposite angles of an inscribed quadrilateral (`cyc:<vertex>|<vertex>`).
  * Readers accept ≤ this; older apps refuse newer files instead of silently dropping data.
  * A file is stamped with the lowest version that can show it.
  */
-export const FORMAT_VERSION = 18
+export const FORMAT_VERSION = 19
 
 function needsV12Shape(spec: ShapeSpec | undefined): boolean {
   if (!spec) return false
@@ -90,6 +92,7 @@ const richText = (t: TextItem): boolean =>
 /** Lowest format version that can represent these items without losing anything. */
 export function requiredVersion({ items, background }: Pick<BoardData, 'items' | 'background'>): number {
   const pairKeys = (i: Item): string[] => (i.type === 'shape' && i.pairColors ? Object.keys(i.pairColors) : [])
+  if (items.some((i) => pairKeys(i).some((k) => k.startsWith('inc:') || k.startsWith('cyc:')))) return 19
   if (items.some((i) => pairKeys(i).length > 0)) return 18
   if (items.some((i) => i.type === 'shape' && (!!i.constructionColors || !!i.constructions?.some((c) => (c.kind === 'incircle' || c.kind === 'circumcircle') && c.center)))) return 17
   if (items.some((i) => i.type === 'text' && richText(i))) return 16

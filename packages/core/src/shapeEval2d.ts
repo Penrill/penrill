@@ -2,6 +2,7 @@ import { turnPoint } from './geometry'
 import { isLinear, isTriangle, MAX_BASE, MIN_BASE, SHAPE_BASES } from './shapes'
 import { trapezoidCircles } from './trapezoidCircles'
 import { triangleCircles } from './triangleCircles'
+import { cyclicAngleMarks, incircleMarks } from './circleMarks'
 import { evaluateTangents, type TangentConstruction } from './tangents'
 import type { ShapeConstruction, ShapeGeometry, TangentMarks, Vec2 } from './types'
 import { boundsOfPaths, vertexLetter, type EvalConstruction, type EvalCurve, type EvalEdge, type EvaluatedShape, type EvalVertex } from './shapeEval'
@@ -426,6 +427,28 @@ function evaluate2dConstruction(
   }
 }
 
+/**
+ * The facts that come with a polygon's circles, in their groups' colours: equal tangent segments from
+ * each vertex to the incircle, and the opposite angles of a quadrilateral inscribed in a circle.
+ */
+function addCircleFacts(
+  cons: EvalConstruction[],
+  geo: ShapeGeometry,
+  vertices: readonly EvalVertex[],
+  size: number,
+  colors: Record<string, string> | undefined
+): void {
+  for (const ev of cons) {
+    if (ev.kind !== 'incircle' && ev.kind !== 'circumcircle') continue
+    const ring = circleOf(ev.kind, geo, vertices)
+    if (!ring) continue
+    const marks = ev.kind === 'incircle' ? incircleMarks(vertices, ring, colors, size) : cyclicAngleMarks(vertices, ring, colors, size)
+    ev.segments.push(...marks.segments)
+    if ('dots' in marks && marks.dots?.length) ev.dots = [...(ev.dots ?? []), ...marks.dots]
+    if ('texts' in marks && marks.texts?.length) ev.texts = [...(ev.texts ?? []), ...marks.texts]
+  }
+}
+
 export function evaluate2dShape(geo: ShapeGeometry, constructions: readonly ShapeConstruction[], size: number, tangentMarks?: TangentMarks, pairColors?: Record<string, string>): EvaluatedShape {
   if (isLinear(geo.kind)) {
     const a: Vec2 = [geo.ax, geo.ay]
@@ -521,6 +544,7 @@ export function evaluate2dShape(geo: ShapeGeometry, constructions: readonly Shap
   const evalCons = letterCircleCentres(
     constructions.map((c) => evaluate2dConstruction(c, geo, vertices, edges, center, size)).filter((x): x is EvalConstruction => !!x)
   )
+  addCircleFacts(evalCons, geo, vertices.filter((v) => v.role !== 'inner'), size, pairColors)
   const hitPaths: Vec2[][] = [
     ...edges.map((e): Vec2[] => [e.a, e.b]),
     ...evalCons.flatMap((c) => c.segments.map((s) => s.pts))
