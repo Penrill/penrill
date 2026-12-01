@@ -158,6 +158,78 @@ function buildPolygonVerts(geo: ShapeGeometry): { verts: Vec2[]; roles?: EvalVer
   }
 }
 
+/** Centre and radii of a shape's incircle or circumcircle (an ellipse for a non-square rectangle's incircle). */
+function circleOf(
+  kind: 'incircle' | 'circumcircle',
+  geo: ShapeGeometry,
+  vertices: readonly EvalVertex[]
+): { x: number; y: number; rx: number; ry: number; rot: number } | null {
+  const round = (t: { x: number; y: number; radius: number } | null | undefined): { x: number; y: number; rx: number; ry: number; rot: number } | null =>
+    t ? { x: t.x, y: t.y, rx: t.radius, ry: t.radius, rot: 0 } : null
+  if (vertices.length === 3) {
+    const circles = triangleCircles(
+      [vertices[0].pos[0], vertices[0].pos[1], 0.5],
+      [vertices[1].pos[0], vertices[1].pos[1], 0.5],
+      [vertices[2].pos[0], vertices[2].pos[1], 0.5]
+    )
+    if (!circles) return null
+    return round(kind === 'incircle' ? circles.incircle : circles.circumcircle)
+  }
+  if (geo.kind === 'trapezoid') {
+    const circles = trapezoidCircles(vertices.map((v) => v.pos))
+    return round(kind === 'incircle' ? circles.incircle : circles.circumcircle)
+  }
+  const x0 = Math.min(geo.ax, geo.bx), x1 = Math.max(geo.ax, geo.bx)
+  const y0 = Math.min(geo.ay, geo.by), y1 = Math.max(geo.ay, geo.by)
+  const w = x1 - x0, h = y1 - y0
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+  const rot = geo.rot ?? 0
+  if (geo.kind === 'rhombus' && kind === 'incircle') {
+    const diag = Math.hypot(w, h)
+    if (diag < 1e-4) return null
+    const r = (w * h) / (2 * diag)
+    return { x: cx, y: cy, rx: r, ry: r, rot: 0 }
+  }
+  if (geo.kind === 'rectangle') {
+    if (kind === 'circumcircle') {
+      const r = Math.hypot(w, h) / 2
+      return { x: cx, y: cy, rx: r, ry: r, rot: 0 }
+    }
+    // Incircle fits inside a square (or inscribed ellipse for non-square rectangle).
+    return { x: cx, y: cy, rx: w / 2, ry: h / 2, rot }
+  }
+  if (geo.kind === 'pentagon' || geo.kind === 'hexagon' || (geo.kind === 'polygon' && !geo.vertices)) {
+    const n = geo.kind === 'pentagon' ? 5 : geo.kind === 'hexagon' ? 6 : clampSides(geo.sides, SHAPE_BASES.polygon!.def)
+    const k = kind === 'incircle' ? Math.cos(Math.PI / n) : 1
+    return { x: cx, y: cy, rx: (w / 2) * k, ry: (h / 2) * k, rot }
+  }
+  return null
+}
+
+/**
+ * Letters for the circle centres: O for one centre; when the incircle's and circumcircle's centres
+ * are both shown at different points, the incircle's is I. A centre on the same point as one already
+ * marked (both circles of a regular polygon, or its centre O) is not marked twice.
+ */
+function letterCircleCentres(cons: EvalConstruction[]): EvalConstruction[] {
+  const marked = cons.filter((c) => c.label && (c.kind === 'incircle' || c.kind === 'circumcircle' || c.kind === 'center'))
+  if (marked.length < 2) return cons
+  const taken: Vec2[] = []
+  for (const k of ['center', 'circumcircle', 'incircle'] as const) {
+    const c = marked.find((m) => m.kind === k)
+    if (!c?.label) continue
+    const at = c.label.pos
+    if (taken.some((p) => dist2(p, at) < 1e-3)) {
+      delete c.label
+      delete c.dots
+      continue
+    }
+    if (k === 'incircle' && taken.length) c.label = { ...c.label, text: 'I' }
+    taken.push(at)
+  }
+  return cons
+}
+
 function evaluate2dConstruction(
   c: ShapeConstruction,
   geo: ShapeGeometry,
@@ -295,51 +367,19 @@ function evaluate2dConstruction(
     }
     case 'incircle':
     case 'circumcircle': {
-      if (vertices.length === 3) {
-        const circles = triangleCircles(
-          [vertices[0].pos[0], vertices[0].pos[1], 0.5],
-          [vertices[1].pos[0], vertices[1].pos[1], 0.5],
-          [vertices[2].pos[0], vertices[2].pos[1], 0.5]
-        )
-        if (!circles) return null
-        const target = c.kind === 'incircle' ? circles.incircle : circles.circumcircle
-        return {
-          id: c.id,
-          kind: c.kind,
-          segments: [{ pts: sampleEllipse(target.x, target.y, target.radius, target.radius, 0, 128) }]
-        }
+      const ring = circleOf(c.kind, geo, vertices)
+      if (!ring) return null
+      const out: EvalConstruction = {
+        id: c.id,
+        kind: c.kind,
+        segments: [{ pts: sampleEllipse(ring.x, ring.y, ring.rx, ring.ry, ring.rot, 128) }]
       }
-      if (geo.kind === 'trapezoid') {
-        const circles = trapezoidCircles(vertices.map((v) => v.pos))
-        const target = c.kind === 'incircle' ? circles.incircle : circles.circumcircle
-        if (!target) return null
-        return { id: c.id, kind: c.kind, segments: [{ pts: sampleEllipse(target.x, target.y, target.radius, target.radius, 0, 128) }] }
+      if (c.center) {
+        const o: Vec2 = [ring.x, ring.y]
+        out.dots = [{ pos: o }]
+        out.label = { text: 'O', pos: o, awayFrom: [o[0], o[1] - 20] }
       }
-      const x0 = Math.min(geo.ax, geo.bx), x1 = Math.max(geo.ax, geo.bx)
-      const y0 = Math.min(geo.ay, geo.by), y1 = Math.max(geo.ay, geo.by)
-      const w = x1 - x0, h = y1 - y0
-      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
-      const rot = geo.rot ?? 0
-      if (geo.kind === 'rhombus' && c.kind === 'incircle') {
-        const diag = Math.hypot(w, h)
-        if (diag < 1e-4) return null
-        const r = (w * h) / (2 * diag)
-        return { id: c.id, kind: c.kind, segments: [{ pts: sampleEllipse(cx, cy, r, r, 0, 128) }] }
-      }
-      if (geo.kind === 'rectangle') {
-        if (c.kind === 'circumcircle') {
-          const r = Math.hypot(w, h) / 2
-          return { id: c.id, kind: c.kind, segments: [{ pts: sampleEllipse(cx, cy, r, r, 0, 128) }] }
-        }
-        // Incircle fits inside a square (or inscribed ellipse for non-square rectangle).
-        return { id: c.id, kind: c.kind, segments: [{ pts: sampleEllipse(cx, cy, w / 2, h / 2, rot, 128) }] }
-      }
-      if (geo.kind === 'pentagon' || geo.kind === 'hexagon' || (geo.kind === 'polygon' && !geo.vertices)) {
-        const n = geo.kind === 'pentagon' ? 5 : geo.kind === 'hexagon' ? 6 : clampSides(geo.sides, SHAPE_BASES.polygon!.def)
-        const k = c.kind === 'incircle' ? Math.cos(Math.PI / n) : 1
-        return { id: c.id, kind: c.kind, segments: [{ pts: sampleEllipse(cx, cy, (w / 2) * k, (h / 2) * k, rot, 128) }] }
-      }
-      return null
+      return out
     }
     case 'center':
       return {
@@ -478,9 +518,9 @@ export function evaluate2dShape(geo: ShapeGeometry, constructions: readonly Shap
     const b = verts[j]
     return { id: `e${i}`, from: `v${i}`, to: `v${j}`, a, b, length: dist2(a, b), role: 'main' }
   })
-  const evalCons = constructions
-    .map((c) => evaluate2dConstruction(c, geo, vertices, edges, center, size))
-    .filter((x): x is EvalConstruction => !!x)
+  const evalCons = letterCircleCentres(
+    constructions.map((c) => evaluate2dConstruction(c, geo, vertices, edges, center, size)).filter((x): x is EvalConstruction => !!x)
+  )
   const hitPaths: Vec2[][] = [
     ...edges.map((e): Vec2[] => [e.a, e.b]),
     ...evalCons.flatMap((c) => c.segments.map((s) => s.pts))

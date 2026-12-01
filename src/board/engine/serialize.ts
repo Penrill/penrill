@@ -54,10 +54,11 @@ export const FORMAT = 'inkboard'
  * 15 = filled flat shapes (`fill` on shape items).
  * 16 = richer text: strikethrough, sub / superscript, highlight and outline on text runs
  *      (`strike`, `script`, `highlight`, `outline`), line alignment and spacing on texts (`align`, `spacing`).
+ * 17 = marked centres of incircles and circumcircles (`center` on those constructions).
  * Readers accept ≤ this; older apps refuse newer files instead of silently dropping data.
  * A file is stamped with the lowest version that can show it.
  */
-export const FORMAT_VERSION = 16
+export const FORMAT_VERSION = 17
 
 function needsV12Shape(spec: ShapeSpec | undefined): boolean {
   if (!spec) return false
@@ -86,6 +87,7 @@ const richText = (t: TextItem): boolean =>
 
 /** Lowest format version that can represent these items without losing anything. */
 export function requiredVersion({ items, background }: Pick<BoardData, 'items' | 'background'>): number {
+  if (items.some((i) => i.type === 'shape' && !!i.constructions?.some((c) => (c.kind === 'incircle' || c.kind === 'circumcircle') && c.center))) return 17
   if (items.some((i) => i.type === 'text' && richText(i))) return 16
   if (items.some((i) => i.type === 'shape' && !!i.fill)) return 15
   if (items.some((i) => i.type === 'shape' && (!!i.tangentMarks || !!i.constructions?.some((c) => c.kind === 'tangent')))) return 14
@@ -561,6 +563,8 @@ function readConstructions(v: unknown): ShapeConstruction[] | undefined {
         break
       case 'incircle':
       case 'circumcircle':
+        parsed = { id: c.id, kind: c.kind, ...(c.center === true ? { center: true } : {}) }
+        break
       case 'center':
       case 'axis':
       case 'section':

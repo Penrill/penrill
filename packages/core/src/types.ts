@@ -256,7 +256,8 @@ export type ShapeConstruction =
   | { id: string; kind: 'diagonal'; from: string; to: string }
   | { id: string; kind: 'midpoint'; edge: string }
   | { id: string; kind: 'midline'; edgeA: string; edgeB: string }
-  | { id: string; kind: 'incircle' | 'circumcircle' }
+  /** `center` = also mark the circle's centre with a dot and a letter. */
+  | { id: string; kind: 'incircle' | 'circumcircle'; center?: boolean }
   | { id: string; kind: 'center' }
   | { id: string; kind: 'radius' | 'diameter'; angle?: number }
   | { id: string; kind: 'apothem'; edge: string }

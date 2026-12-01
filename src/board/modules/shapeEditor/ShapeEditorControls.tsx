@@ -26,6 +26,7 @@ import {
   toggleAllLabels,
   labelVertices,
   toggleAllLengths,
+  toggleCircleCenter,
   toggleConstructionBatch,
   withShapeUpdate
 } from '@penrill/shape-editor/elements'
@@ -513,14 +514,22 @@ export function ShapeItemEditorControls({
             <PanelTitle>{t('shapes.sectionElements')}</PanelTitle>
             <div className="grid grid-cols-2 gap-x-3 gap-y-2">
               {actions.map((act) => (
-                <CheckboxField key={act.id} className="!gap-x-2" disabled={act.disabled} title={act.hintKey ? t(act.hintKey as MessageKey) : undefined}>
-                  <Checkbox
-                    color="blue"
-                    checked={act.active}
-                    onChange={() => onChange(toggleConstructionBatch(item, act.constructions))}
-                  />
-                  <Label className="truncate !text-xs/5">{t(act.labelKey as MessageKey)}</Label>
-                </CheckboxField>
+                <div key={act.id} className="space-y-1.5">
+                  <CheckboxField className="!gap-x-2" disabled={act.disabled} title={act.hintKey ? t(act.hintKey as MessageKey) : undefined}>
+                    <Checkbox
+                      color="blue"
+                      checked={act.active}
+                      onChange={() => onChange(toggleConstructionBatch(item, act.constructions))}
+                    />
+                    <Label className="truncate !text-xs/5">{t(act.labelKey as MessageKey)}</Label>
+                  </CheckboxField>
+                  {act.centerOn !== undefined && (
+                    <CheckboxField className="!gap-x-2 pl-6">
+                      <Checkbox color="blue" checked={act.centerOn} onChange={(v) => onChange(toggleCircleCenter(item, act.id, v))} />
+                      <Label className="truncate !text-xs/5">{t('shape.showCenter')}</Label>
+                    </CheckboxField>
+                  )}
+                </div>
               ))}
             </div>
           </div>

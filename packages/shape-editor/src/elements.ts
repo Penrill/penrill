@@ -55,6 +55,8 @@ export interface WholeShapeAction {
   disabled?: boolean
   /** Why it is disabled. */
   hintKey?: string
+  /** An incircle or circumcircle that is on: whether its centre is marked too ("Show centre"). */
+  centerOn?: boolean
 }
 
 const CONSTRAINED_2D_POLYGONS: ReadonlySet<ShapeKind> = new Set([
@@ -379,6 +381,14 @@ export function toggleConstruction(item: ShapeItem, construction: ShapeConstruct
   return withShapeUpdate(item, { constructions: next, lengths })
 }
 
+/** Mark or unmark the centre of the incircle or circumcircle `id` (a dot with its letter). */
+export function toggleCircleCenter(item: ShapeItem, id: string, on: boolean): ShapeItem {
+  const constructions = (item.constructions ?? []).map((c) =>
+    c.id === id && (c.kind === 'incircle' || c.kind === 'circumcircle') ? (on ? { ...c, center: true } : { id: c.id, kind: c.kind }) : c
+  )
+  return withShapeUpdate(item, { constructions })
+}
+
 export function toggleConstructionBatch(item: ShapeItem, batch: readonly ShapeConstruction[]): ShapeItem {
   const allOn = batch.every((c) => hasConstruction(item, c.id))
   let out = item
@@ -668,12 +678,15 @@ export function availableEdgeActions(item: ShapeItem, edgeId: string): EdgeActio
 /** Whole-shape geometric element toggles shown cleanly in the SelectionToolbar shape popover. */
 export function availableWholeShapeActions(item: ShapeItem): WholeShapeAction[] {
   const k = item.geo.kind
-  const mk = (id: string, labelKey: string, constructions: ShapeConstruction[]): WholeShapeAction => ({
-    id,
-    labelKey,
-    active: constructions.every((c) => hasConstruction(item, c.id)),
-    constructions
-  })
+  const mk = (id: string, labelKey: string, constructions: ShapeConstruction[]): WholeShapeAction => {
+    const active = constructions.every((c) => hasConstruction(item, c.id))
+    const act: WholeShapeAction = { id, labelKey, active, constructions }
+    if (active && (id === 'incircle' || id === 'circumcircle')) {
+      const on = item.constructions?.find((c) => c.id === id)
+      act.centerOn = !!on && (on.kind === 'incircle' || on.kind === 'circumcircle') && !!on.center
+    }
+    return act
+  }
 
   if (isTriangle(k)) {
     return [
