@@ -550,12 +550,12 @@ export function ShapeItemEditorControls({
                       checked={act.active}
                       onChange={() => onChange(toggleConstructionBatch(item, act.constructions))}
                     />
-                    <Label className="truncate !text-xs/5">{t(act.labelKey as MessageKey)}</Label>
+                    <Label className="min-w-0 break-words !text-xs/5">{t(act.labelKey as MessageKey)}</Label>
                   </CheckboxField>
                   {act.centerOn !== undefined && (
                     <CheckboxField className="!gap-x-2 pl-6">
                       <Checkbox color="blue" checked={act.centerOn} onChange={(v) => onChange(toggleCircleCenter(item, act.id, v))} />
-                      <Label className="truncate !text-xs/5">{t('shape.showCenter')}</Label>
+                      <Label className="min-w-0 break-words !text-xs/5">{t('shape.showCenter')}</Label>
                     </CheckboxField>
                   )}
                 </div>
@@ -603,7 +603,7 @@ export function ShapeItemEditorControls({
                           onChange(withShapeUpdate(item, { tangentMarks: Object.keys(marks).length ? marks : undefined }))
                         }}
                       />
-                      <Label className="truncate !text-xs/5">{t(label)}</Label>
+                      <Label className="min-w-0 break-words !text-xs/5">{t(label)}</Label>
                     </CheckboxField>
                   ))}
                 </div>
@@ -687,12 +687,12 @@ export function ShapeItemEditorControls({
                       activeView === preset ? (
                         <Button key={preset} color="blue" className="!justify-start !gap-1.5 !px-2 !py-1 !text-xs" onClick={() => pickView(preset)}>
                           <CubeFaceIcon face={preset} active />
-                          <span className="truncate">{t(`shapes.view.${preset}` as MessageKey)}</span>
+                          <span className="truncate" title={t(`shapes.view.${preset}` as MessageKey)}>{t(`shapes.view.${preset}` as MessageKey)}</span>
                         </Button>
                       ) : (
                         <Button key={preset} outline className="!justify-start !gap-1.5 !px-2 !py-1 !text-xs" onClick={() => pickView(preset)}>
                           <CubeFaceIcon face={preset} />
-                          <span className="truncate">{t(`shapes.view.${preset}` as MessageKey)}</span>
+                          <span className="truncate" title={t(`shapes.view.${preset}` as MessageKey)}>{t(`shapes.view.${preset}` as MessageKey)}</span>
                         </Button>
                       )
                     )}

@@ -162,7 +162,7 @@ export function ShapePanel() {
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
       >
-        <Subheading level={3} className="truncate">
+        <Subheading level={3} className="truncate" title={t(`shape.${activeKind}` as MessageKey)}>
           {t(`shape.${activeKind}` as MessageKey)}
         </Subheading>
         <div className="flex shrink-0 items-center gap-0.5">

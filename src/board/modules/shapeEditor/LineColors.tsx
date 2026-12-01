@@ -36,7 +36,7 @@ export function LineColors({ item, onChange }: { item: ShapeItem; onChange: (ite
             const color = constructionColor(item.constructionColors, line)
             return (
               <div key={line.id} className="flex min-w-0 flex-col gap-1">
-                <span className="truncate text-xs" style={{ color }}>
+                <span className="min-w-0 break-words text-xs" style={{ color }}>
                   {t('shapes.lineFrom', { line: t(LABEL[line.kind]), v: letters.get(line.from) ?? '' })}
                 </span>
                 <ColorSwatches small colors={PEN_COLORS} value={color} onPick={(c) => c && onChange(withConstructionColor(item, line.id, c))} />
