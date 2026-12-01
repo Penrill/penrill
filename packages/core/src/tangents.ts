@@ -217,6 +217,26 @@ export function moveTangentCross(
   })
 }
 
+/**
+ * The circle's pairs of equal tangent segments as the board letters them, such as "PA = PB" and
+ * "QB = QC" (the crossing point's letter and the touch points'), each with its key and colour now.
+ * Empty when no pair meets or the shape is not a circle.
+ */
+export function tangentPairRows(
+  geo: ShapeGeometry,
+  tangents: readonly TangentConstruction[],
+  colors: Readonly<Record<string, string>> | undefined
+): { key: string; label: string; color: string }[] {
+  if (geo.kind !== 'ellipse' || tangents.length < 2) return []
+  const f = ellipseFrame(geo)
+  if (!f.circle) return []
+  return layTangents(f, tangents).pairs.map((pr, i) => ({
+    key: pr.key,
+    label: `${pr.letter}${pr.a.letter} = ${pr.letter}${pr.b.letter}`,
+    color: pairColor(colors, pr.key, i)
+  }))
+}
+
 /** The ends of a laid tangent: [back end, front end]. */
 export function tangentEnds(t: Pick<LaidTangent, 'at' | 'dir' | 'back' | 'fwd'>): [Vec2, Vec2] {
   return [
@@ -225,9 +245,26 @@ export function tangentEnds(t: Pick<LaidTangent, 'at' | 'dir' | 'back' | 'fwd'>)
   ]
 }
 
-/** Which groups of marks are on (all of them unless switched off). */
+/** Which groups of marks are shown when nothing is set: the angles, equal segments and chords. */
+export const TANGENT_MARK_DEFAULTS: Required<TangentMarks> = { radius: false, angle: true, equal: true, chord: true, center: false }
+
+/** Which groups of marks are on. */
 export function marksOn(m: TangentMarks | undefined): Required<TangentMarks> {
-  return { radius: m?.radius !== false, angle: m?.angle !== false, equal: m?.equal !== false, chord: m?.chord !== false }
+  const d = TANGENT_MARK_DEFAULTS
+  return {
+    radius: m?.radius ?? d.radius,
+    angle: m?.angle ?? d.angle,
+    equal: m?.equal ?? d.equal,
+    chord: m?.chord ?? d.chord,
+    center: m?.center ?? d.center
+  }
+}
+
+/** The marks with group `key` switched on or off; only the groups that differ from the default are kept. */
+export function withMark(m: TangentMarks | undefined, key: keyof TangentMarks, on: boolean): TangentMarks | undefined {
+  const next: TangentMarks = { ...m, [key]: on }
+  for (const k of Object.keys(next) as (keyof TangentMarks)[]) if (next[k] === TANGENT_MARK_DEFAULTS[k]) delete next[k]
+  return Object.keys(next).length ? next : undefined
 }
 
 type Text = NonNullable<EvalConstruction['texts']>[number]
@@ -240,8 +277,16 @@ const unitOf = (v: Vec2): Vec2 => {
   return [v[0] / l, v[1] / l]
 }
 
+/** An angle's size written along its bisector: placed last, clear of handles, ticks and other sizes. */
+interface DegreeSpot {
+  text: Extract<Text, { deg: number }>
+  origin: Vec2
+  dir: Vec2
+  r: number
+}
+
 /** The arc of the angle between rays `u` and `v` (unit) at `o`, and its size in degrees with the text spot. */
-function angleMark(o: Vec2, u: Vec2, v: Vec2, r: number, gap: number): { seg: Segment; text: Text } {
+function angleMark(o: Vec2, u: Vec2, v: Vec2, r: number, gap: number): { seg: Segment; text: Extract<Text, { deg: number }>; spot: Omit<DegreeSpot, 'text'> } {
   const a0 = Math.atan2(u[1], u[0])
   let sweep = Math.atan2(v[1], v[0]) - a0
   while (sweep > Math.PI) sweep -= 2 * Math.PI
@@ -256,7 +301,47 @@ function angleMark(o: Vec2, u: Vec2, v: Vec2, r: number, gap: number): { seg: Se
   const tr = r + gap
   return {
     seg: { pts, thin: true },
-    text: { deg: (Math.abs(sweep) * 180) / Math.PI, pos: [o[0] + Math.cos(mid) * tr, o[1] + Math.sin(mid) * tr] }
+    text: { deg: (Math.abs(sweep) * 180) / Math.PI, pos: [o[0] + Math.cos(mid) * tr, o[1] + Math.sin(mid) * tr] },
+    spot: { origin: o, dir: [Math.cos(mid), Math.sin(mid)], r: tr }
+  }
+}
+
+/**
+ * Move every size out along its bisector until it is clear of the points (touch and crossing points
+ * with their handles and letters, the centre O, the tangents' ends, the ticks) and of the sizes
+ * already placed, so none hides under a handle, a tick or another size.
+ */
+function spreadDegrees(spots: readonly DegreeSpot[], points: readonly Vec2[], clear: number): void {
+  const placed: Vec2[] = []
+  for (const s of spots) {
+    // How free a spot is: its distance to the nearest point or size, as a share of what it needs.
+    const room = (pos: Vec2): number =>
+      Math.min(
+        ...points.map((q) => Math.hypot(q[0] - pos[0], q[1] - pos[1]) / clear),
+        ...placed.map((q) => Math.hypot(q[0] - pos[0], q[1] - pos[1]) / (clear * 1.6)),
+        Infinity
+      )
+    // Only a little further along or a little off the bisector (a size far from its arc reads as
+    // another angle's): the nearest spot that is free wins, else the freest one.
+    const base = Math.atan2(s.dir[1], s.dir[0])
+    let best = s.text.pos
+    let bestRoom = -1
+    search: for (const turn of [0, 0.3, -0.3, 0.6, -0.6]) {
+      for (let r = s.r; r <= s.r + clear * 1.5 + 1e-6; r += clear * 0.25) {
+        const pos: Vec2 = [s.origin[0] + Math.cos(base + turn) * r, s.origin[1] + Math.sin(base + turn) * r]
+        const k = room(pos)
+        if (k >= 1) {
+          best = pos
+          break search
+        }
+        if (k > bestRoom + 0.05) {
+          bestRoom = k
+          best = pos
+        }
+      }
+    }
+    s.text.pos = best
+    placed.push(best)
   }
 }
 
@@ -298,8 +383,12 @@ export function evaluateTangents(
   const { laid, pairs } = layTangents(f, tangents)
   const gap = 10 + size * 1.5
   const out = new Map<string, EvalConstruction>()
+  const spots: DegreeSpot[] = []
+  // The centre and the circle's own handles at its top, right, bottom and left.
+  const points: Vec2[] = [o, ...[0, 1, 2, 3].map((k) => tangentAt(f, (k * Math.PI) / 2).at)]
   for (const t of laid) {
     const [e0, e1] = tangentEnds(t)
+    points.push(t.at, e0, e1)
     const ev: EvalConstruction = {
       id: t.c.id,
       kind: 'tangent',
@@ -322,19 +411,23 @@ export function evaluateTangents(
     const side = Math.min(len2(pa), len2(pb))
     ev.dots!.push({ pos: p })
     ev.texts!.push({ letter: pair.letter, pos: p, awayFrom: o })
+    points.push(p)
     if (on.angle && side > 1) {
       const m = angleMark(p, unitOf(pa), unitOf(pb), Math.min(28 + size, side * 0.35), gap)
       ev.segments.push(m.seg)
       ev.texts!.push(m.text)
-      if (f.circle) {
-        const c = angleMark(o, unitOf(sub(a.at, o)), unitOf(sub(b.at, o)), Math.min(24 + size, f.unit * 0.3), gap)
-        ev.segments.push(c.seg)
-        ev.texts!.push(c.text)
-        usesCenter = true
-      }
+      spots.push({ text: m.text, ...m.spot })
+    }
+    if (f.circle && on.center) {
+      // PO halves the angle at P; the central angle AOB with it.
+      ev.segments.push({ pts: [p, o], dash: 'dashed', thin: true })
+      const c = angleMark(o, unitOf(sub(a.at, o)), unitOf(sub(b.at, o)), Math.min(24 + size, f.unit * 0.3), gap)
+      ev.segments.push(c.seg)
+      ev.texts!.push(c.text)
+      spots.push({ text: c.text, ...c.spot })
+      usesCenter = true
     }
     if (f.circle && on.equal) {
-      ev.segments.push({ pts: [p, o], dash: 'dashed', thin: true })
       // PA = PB: both segments and their ticks in the pair's own colour, drawn over the tangents.
       const color = pairColor(colors, pair.key, index)
       const half = 5 + size
@@ -344,7 +437,7 @@ export function evaluateTangents(
         { ...tick(p, a.at, half), color },
         { ...tick(p, b.at, half), color }
       )
-      usesCenter = true
+      points.push([(p[0] + a.at[0]) / 2, (p[1] + a.at[1]) / 2], [(p[0] + b.at[0]) / 2, (p[1] + b.at[1]) / 2])
     }
     if (f.circle && on.chord) {
       ev.segments.push({ pts: [a.at, b.at], thin: true })
@@ -354,9 +447,13 @@ export function evaluateTangents(
         const m = angleMark(a.at, unitOf(sub(p, a.at)), unitOf(ab), r, gap)
         ev.segments.push(m.seg)
         ev.texts!.push(m.text)
+        spots.push({ text: m.text, ...m.spot })
       }
     }
   }
+  // The letter O is written down and to the right of the centre: keep the sizes off it too.
+  if (usesCenter) points.push([o[0] + 0.6 * (16 + size * 2), o[1] + 0.8 * (16 + size * 2)])
+  spreadDegrees(spots, points, 18 + size * 3)
   if (usesCenter && !hasCenter) {
     const first = out.get(laid[0].c.id)!
     first.dots!.push({ pos: o })

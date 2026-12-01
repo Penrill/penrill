@@ -60,10 +60,13 @@ export const FORMAT = 'inkboard'
  * 19 = picked colours for a polygon's circle facts: tangent segments to the incircle from each vertex
  *      (`pairColors` keys `inc:<vertex>`) and opposite angles of an inscribed quadrilateral (`cyc:<vertex>|<vertex>`).
  * 20 = ticks on a shape's equal sides (`equalSides` on shape items).
+ * 21 = a circle's tangent marks each on their own: the radii with right angles are off unless
+ *      `tangentMarks.radius` is true, the lines and angles at the centre are a group of their own
+ *      (`tangentMarks.center`, off unless true). Older files are read as they looked.
  * Readers accept ≤ this; older apps refuse newer files instead of silently dropping data.
  * A file is stamped with the lowest version that can show it.
  */
-export const FORMAT_VERSION = 20
+export const FORMAT_VERSION = 21
 
 function needsV12Shape(spec: ShapeSpec | undefined): boolean {
   if (!spec) return false
@@ -92,6 +95,9 @@ const richText = (t: TextItem): boolean =>
 
 /** Lowest format version that can represent these items without losing anything. */
 export function requiredVersion({ items, background }: Pick<BoardData, 'items' | 'background'>): number {
+  // Older apps draw a circle's radii with right angles unless switched off, and draw the centre lines
+  // with the angles: a board with tangents only looks the same from version 21 on.
+  if (items.some((i) => i.type === 'shape' && (!!i.tangentMarks || !!i.constructions?.some((c) => c.kind === 'tangent')))) return 21
   const pairKeys = (i: Item): string[] => (i.type === 'shape' && i.pairColors ? Object.keys(i.pairColors) : [])
   if (items.some((i) => i.type === 'shape' && !!i.equalSides)) return 20
   if (items.some((i) => pairKeys(i).some((k) => k.startsWith('inc:') || k.startsWith('cyc:')))) return 19
@@ -390,7 +396,7 @@ export function deserializeBoard(file: BoardFile): BoardData {
       const angles = readIdList(s.angles)
       const lengths = readIdList(s.lengths)
       const constructions = readConstructions(s.constructions)
-      const tangentMarks = readTangentMarks(s.tangentMarks)
+      const tangentMarks = readTangentMarks(s.tangentMarks, file.version, Array.isArray(s.constructions) && s.constructions.some((c: { kind?: unknown }) => c?.kind === 'tangent'))
       const constructionColors = readConstructionColors(s.constructionColors, constructions)
       const pairColors = readPairColors(s.pairColors)
       const item: ShapeItem = {
@@ -624,11 +630,21 @@ function readConstructionColors(v: unknown, constructions: ShapeConstruction[] |
 }
 
 /** Only the switched-off marks are kept; anything else means "shown". */
-function readTangentMarks(v: unknown): TangentMarks | undefined {
-  if (!v || typeof v !== 'object') return undefined
-  const m = v as Record<string, unknown>
+function readTangentMarks(v: unknown, version: number, hasTangents: boolean): TangentMarks | undefined {
+  const m = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   const out: TangentMarks = {}
-  for (const k of ['radius', 'angle', 'equal', 'chord'] as const) if (m[k] === false) out[k] = false
+  if (version < 21) {
+    // Before 21 every group was on unless switched off, and the centre lines and angles came with the
+    // angles and the equal segments: keep such a board looking as it did.
+    if (!hasTangents && !v) return undefined
+    for (const k of ['angle', 'equal', 'chord'] as const) if (m[k] === false) out[k] = false
+    if (m.radius !== false) out.radius = true
+    if (m.angle !== false || m.equal !== false) out.center = true
+  } else {
+    // Only the groups that differ from the defaults are kept.
+    for (const k of ['angle', 'equal', 'chord'] as const) if (m[k] === false) out[k] = false
+    for (const k of ['radius', 'center'] as const) if (m[k] === true) out[k] = true
+  }
   return Object.keys(out).length ? out : undefined
 }
 

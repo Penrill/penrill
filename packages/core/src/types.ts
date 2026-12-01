@@ -339,16 +339,22 @@ export interface ShapeItem extends ItemBase, Turnable {
   pairColors?: Record<string, string>
 }
 
-/** Marks drawn with a circle's tangents; each one is on unless set to false. */
+/**
+ * Marks drawn with a circle's tangents. `angle`, `equal` and `chord` are on unless set to false;
+ * `radius` and `center` are off unless set to true (before format version 21 the radius was on by
+ * default and the centre lines came with the angles and equal segments; reading converts that).
+ */
 export interface TangentMarks {
   /** The radius to each touch point with its 90° square. */
   radius?: boolean
-  /** The angle between two tangents at their crossing point P and the central angle AOB. */
+  /** The angle between two tangents at their crossing point. */
   angle?: boolean
-  /** Equal tangent segments PA = PB (ticks) and PO, which halves the angle at P. */
+  /** Equal tangent segments PA = PB in the pair's colour, with their ticks. */
   equal?: boolean
   /** The chord AB between the touch points and the angle between it and the tangent. */
   chord?: boolean
+  /** The line from each crossing point to the centre (it halves the angle there) and the central angles. */
+  center?: boolean
 }
 
 export type Item = StrokeItem | ImageItem | GraphItem | TextItem | FormulaItem | ShapeItem

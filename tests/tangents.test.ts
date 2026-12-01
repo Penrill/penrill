@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createShapeItem } from '@penrill/core/shapeConvert'
 import { evaluateShape } from '@penrill/core/shapeEval'
-import { ellipseFrame, layTangents, PAIR_COLORS, TANGENT_REACH, tangentAt, touchAnglesFrom, type TangentConstruction } from '@penrill/core/tangents'
+import { ellipseFrame, layTangents, PAIR_COLORS, TANGENT_REACH, tangentAt, tangentPairRows, touchAnglesFrom, type TangentConstruction } from '@penrill/core/tangents'
 import type { ShapeItem, Vec2 } from '@penrill/core/types'
 import { dragShapeItemHandle, shapeItemHandles } from '@penrill/shape-editor/handles'
 import { Editor } from '../src/board/editor.ts'
@@ -111,9 +111,15 @@ test('tangents and their marks are drawn and follow the circle', () => {
   const tangents = ev.constructions.filter((c) => c.kind === 'tangent')
   assert.equal(tangents.length, 2)
   const letters = tangents.flatMap((c) => c.texts ?? []).flatMap((t) => ('letter' in t ? [t.letter] : []))
-  assert.deepEqual(letters.sort(), ['A', 'B', 'O', 'P'])
+  // By default: the equal segments, the angle at P and the chord; no radii and nothing at the centre.
+  assert.deepEqual(letters.sort(), ['A', 'B', 'P'])
   const degs = tangents.flatMap((c) => c.texts ?? []).flatMap((t) => ('deg' in t ? [t.deg] : []))
-  assert.equal(degs.length, 3)
+  assert.equal(degs.length, 2)
+  // Radii with right angles and the centre group switched on: O, its line to P and the central angle.
+  const full = evaluateShape({ ...item, tangentMarks: { radius: true, center: true } })
+  const fullTexts = full.constructions.flatMap((c) => c.texts ?? [])
+  assert.ok(fullTexts.some((t) => 'letter' in t && t.letter === 'O'))
+  assert.equal(fullTexts.filter((t) => 'deg' in t).length, 3)
   // Marks switched off: only the tangents and the touch points are left.
   const bare = evaluateShape({ ...item, tangentMarks: { radius: false, angle: false, equal: false, chord: false } })
   const segs = bare.constructions.reduce((n, c) => n + c.segments.length, 0)
@@ -123,13 +129,21 @@ test('tangents and their marks are drawn and follow the circle', () => {
 test('tangents and switched-off marks survive saving; bad ones are dropped', () => {
   const item: ShapeItem = { ...circle([tan('a', 1, 0.4, 0.9)]), tangentMarks: { chord: false } }
   const file = serializeBoard({ items: [item], background: 'dots', camera: { x: 0, y: 0, zoom: 1 } })
-  assert.equal(file.version, 14)
+  assert.equal(file.version, 21)
   const raw = JSON.parse(JSON.stringify(file))
   raw.items[0].constructions.push({ id: 'bad', kind: 'tangent', angle: 1, back: -1, fwd: 1 })
   raw.items[0].tangentMarks.radius = 'yes'
   const back = deserializeBoard(raw).items[0] as ShapeItem
   assert.deepEqual(back.constructions, [tan('a', 1, 0.4, 0.9)])
   assert.deepEqual(back.tangentMarks, { chord: false })
+})
+
+test('a board from before version 21 keeps its radii and centre lines', () => {
+  const file = serializeBoard({ items: [circle([tan('a', -2.2), tan('b', -0.9)])], background: 'dots', camera: { x: 0, y: 0, zoom: 1 } })
+  const old = { ...JSON.parse(JSON.stringify(file)), version: 14 }
+  assert.deepEqual((deserializeBoard(old).items[0] as ShapeItem).tangentMarks, { radius: true, center: true })
+  old.items[0].tangentMarks = { radius: false, angle: false, equal: false }
+  assert.deepEqual((deserializeBoard(old).items[0] as ShapeItem).tangentMarks, { angle: false, equal: false })
 })
 
 const HANDLE_OPTS = { shift: false, ctrl: false, alt: false, snapTol: 1, gridStep: [24, 24] as [number, number] }
@@ -185,9 +199,31 @@ test('dragging the crossing point P rebuilds both tangents through it', () => {
 test('picked pair colours survive saving as version 18; bad ones are dropped', () => {
   const item: ShapeItem = { ...circle([tan('a', -2.2), tan('b', -0.9)]), pairColors: { 'a|b': '#e03131' } }
   const file = serializeBoard({ items: [item], background: 'dots', camera: { x: 0, y: 0, zoom: 1 } })
-  assert.equal(file.version, 18)
+  assert.equal(file.version, 21)
   const raw = JSON.parse(JSON.stringify(file))
   raw.items[0].pairColors.bad = 'red; x'
   const back = deserializeBoard(raw).items[0] as ShapeItem
   assert.deepEqual(back.pairColors, { 'a|b': '#e03131' })
+})
+
+test('the panel names each pair of equal segments with the letters drawn on the board', () => {
+  // B and C are almost opposite: only A-B and A-C meet, so the second crossing point is Q.
+  const set = [tan('a', 0), tan('b', 3.1), tan('c', 1.5)]
+  const rows = tangentPairRows(geo, set, undefined)
+  assert.deepEqual(rows.map((r) => r.label), ['PA = PC', 'QC = QB'])
+  const board = evaluateShape(circle(set)).constructions.flatMap((c) => c.texts ?? []).flatMap((t) => ('letter' in t ? [t.letter] : []))
+  for (const r of rows) for (const ch of r.label.replace(/[ =]/g, '')) assert.ok(board.includes(ch), `${ch} is on the board`)
+  assert.deepEqual(tangentPairRows({ ...geo, by: 40 }, set, undefined), [])
+})
+
+test('angle sizes keep clear of touch points, crossing points, the centre and each other', () => {
+  const set = [tan('a', -2.0), tan('b', -0.4), tan('c', 1.2), tan('d', 2.6)]
+  const ev = evaluateShape(circle(set))
+  const texts = ev.constructions.flatMap((c) => c.texts ?? [])
+  const degs = texts.flatMap((t) => ('deg' in t ? [t.pos] : []))
+  const pts = texts.flatMap((t) => ('letter' in t ? [t.pos] : []))
+  assert.ok(degs.length >= 8)
+  const d = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+  for (const p of degs) for (const q of pts) assert.ok(d(p, q) > 12, `size at ${p} is ${d(p, q).toFixed(1)} from a point`)
+  for (let i = 0; i < degs.length; i++) for (let j = i + 1; j < degs.length; j++) assert.ok(d(degs[i], degs[j]) > 20)
 })

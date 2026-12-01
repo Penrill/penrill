@@ -19,7 +19,7 @@ import {
 } from '@penrill/core/shapeEval3d'
 import { shapeEdges, shapePolygonVertices } from '@penrill/core/shapes'
 import { cyclicKey, incircleKey } from '@penrill/core/circleMarks'
-import { ellipseFrame, layTangents, marksOn, pairColor, tangentLetter, type TangentConstruction } from '@penrill/core/tangents'
+import { marksOn, pairColor, tangentLetter, tangentPairRows, withMark, type TangentConstruction } from '@penrill/core/tangents'
 import type { ShapeItem, ShapeSpec, TangentMarks, Vec3 } from '@penrill/core/types'
 import {
   availableWholeShapeActions,
@@ -45,10 +45,11 @@ import { removeTangent } from './tangentTool'
 
 /** The groups of marks a circle's tangents can show, each with its checkbox. */
 const TANGENT_MARKS: [keyof TangentMarks, MessageKey][] = [
-  ['radius', 'shapes.tangentMarks.radius'],
-  ['angle', 'shapes.tangentMarks.angle'],
   ['equal', 'shapes.tangentMarks.equal'],
-  ['chord', 'shapes.tangentMarks.chord']
+  ['angle', 'shapes.tangentMarks.angle'],
+  ['chord', 'shapes.tangentMarks.chord'],
+  ['radius', 'shapes.tangentMarks.radius'],
+  ['center', 'shapes.tangentMarks.center']
 ]
 
 type SidePreset = 'front' | 'back' | 'top' | 'bottom' | 'right' | 'left'
@@ -430,16 +431,8 @@ export function ShapeItemEditorControls({
   const feature = editor.features.shapeEditor
   if (!feature) return null
   const tangents = (item.constructions ?? []).filter((c): c is TangentConstruction => c.kind === 'tangent')
-  // PA = PB rows: one per pair of tangents that meet, each in its own colour (circles only).
-  const tangentFrame = item.geo.kind === 'ellipse' ? ellipseFrame(item.geo) : null
-  const tangentPairs =
-    tangentFrame?.circle && tangents.length > 1 && marksOn(item.tangentMarks).equal
-      ? layTangents(tangentFrame, tangents).pairs.map((pr, i) => ({
-          key: pr.key,
-          label: `${pr.letter}${pr.a.letter} = ${pr.letter}${pr.b.letter}`,
-          color: pairColor(item.pairColors, pr.key, i)
-        }))
-      : []
+  // One row per pair of tangents that meet (PA = PB, QB = QC...), lettered as on the board.
+  const tangentPairs = marksOn(item.tangentMarks).equal ? tangentPairRows(item.geo, tangents, item.pairColors) : []
 
   const ev = evaluateShape(item)
   // Colour rows for the facts drawn with a polygon's circles (only those actually drawn).
@@ -603,12 +596,8 @@ export function ShapeItemEditorControls({
                     <CheckboxField key={key} className="!gap-x-2">
                       <Checkbox
                         color="blue"
-                        checked={item.tangentMarks?.[key] !== false}
-                        onChange={(v) => {
-                          const marks = { ...item.tangentMarks, [key]: v ? undefined : false }
-                          for (const k of Object.keys(marks) as (keyof TangentMarks)[]) if (marks[k] === undefined) delete marks[k]
-                          onChange(withShapeUpdate(item, { tangentMarks: Object.keys(marks).length ? marks : undefined }))
-                        }}
+                        checked={marksOn(item.tangentMarks)[key]}
+                        onChange={(v) => onChange(withShapeUpdate(item, { tangentMarks: withMark(item.tangentMarks, key, v) }))}
                       />
                       <Label className="min-w-0 break-words !text-xs/5">{t(label)}</Label>
                     </CheckboxField>
