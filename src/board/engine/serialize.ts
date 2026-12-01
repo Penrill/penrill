@@ -59,10 +59,11 @@ export const FORMAT = 'inkboard'
  * 18 = colours picked for groups of equal marks on shapes (`pairColors`), such as equal tangent segments PA = PB.
  * 19 = picked colours for a polygon's circle facts: tangent segments to the incircle from each vertex
  *      (`pairColors` keys `inc:<vertex>`) and opposite angles of an inscribed quadrilateral (`cyc:<vertex>|<vertex>`).
+ * 20 = ticks on a shape's equal sides (`equalSides` on shape items).
  * Readers accept ≤ this; older apps refuse newer files instead of silently dropping data.
  * A file is stamped with the lowest version that can show it.
  */
-export const FORMAT_VERSION = 19
+export const FORMAT_VERSION = 20
 
 function needsV12Shape(spec: ShapeSpec | undefined): boolean {
   if (!spec) return false
@@ -92,6 +93,7 @@ const richText = (t: TextItem): boolean =>
 /** Lowest format version that can represent these items without losing anything. */
 export function requiredVersion({ items, background }: Pick<BoardData, 'items' | 'background'>): number {
   const pairKeys = (i: Item): string[] => (i.type === 'shape' && i.pairColors ? Object.keys(i.pairColors) : [])
+  if (items.some((i) => i.type === 'shape' && !!i.equalSides)) return 20
   if (items.some((i) => pairKeys(i).some((k) => k.startsWith('inc:') || k.startsWith('cyc:')))) return 19
   if (items.some((i) => pairKeys(i).length > 0)) return 18
   if (items.some((i) => i.type === 'shape' && (!!i.constructionColors || !!i.constructions?.some((c) => (c.kind === 'incircle' || c.kind === 'circumcircle') && c.center)))) return 17
@@ -207,6 +209,7 @@ interface SerializedShape {
   constructions?: ShapeConstruction[]
   tangentMarks?: TangentMarks
   constructionColors?: Record<string, string>
+  equalSides?: boolean
   pairColors?: Record<string, string>
   groupId?: string
   locked?: boolean
@@ -268,7 +271,7 @@ export function serializeBoard(data: BoardData): BoardFile {
       }
     }
     if (it.type === 'shape') {
-      const { id, z, tool, color, fill, size, dash, startCap, endCap, geo, labels, angles, lengths, constructions, tangentMarks, constructionColors, pairColors, groupId, locked, rot } = it
+      const { id, z, tool, color, fill, size, dash, startCap, endCap, geo, labels, angles, lengths, constructions, tangentMarks, constructionColors, equalSides, pairColors, groupId, locked, rot } = it
       return {
         type: 'shape',
         id,
@@ -287,6 +290,7 @@ export function serializeBoard(data: BoardData): BoardFile {
         ...(constructions?.length ? { constructions } : {}),
         ...(tangentMarks ? { tangentMarks } : {}),
         ...(constructionColors ? { constructionColors } : {}),
+        ...(equalSides ? { equalSides: true } : {}),
         ...(pairColors && Object.keys(pairColors).length ? { pairColors } : {}),
         ...(groupId ? { groupId } : {}),
         ...(locked ? { locked } : {}),
@@ -407,6 +411,7 @@ export function deserializeBoard(file: BoardFile): BoardData {
         ...(constructions ? { constructions } : {}),
         ...(tangentMarks ? { tangentMarks } : {}),
         ...(constructionColors ? { constructionColors } : {}),
+        ...(s.equalSides === true ? { equalSides: true } : {}),
         ...(pairColors ? { pairColors } : {}),
         ...(s.groupId ? { groupId: s.groupId } : {}),
         ...(s.locked ? { locked: true } : {}),

@@ -31,6 +31,7 @@ import {
   toggleConstructionBatch,
   withShapeUpdate
 } from '@penrill/shape-editor/elements'
+import { canMarkEqualSides } from '@penrill/shape-editor/equalMarks'
 import { detectViewPreset3d, isSideViewPreset, type ViewPreset3d } from '@penrill/shape-editor/gizmo3d'
 import clsx from 'clsx'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
@@ -529,6 +530,12 @@ export function ShapeItemEditorControls({
                 <CheckboxField className="!gap-x-2">
                   <Checkbox color="blue" checked={allLengths} onChange={(v) => onChange(toggleAllLengths(item, v))} />
                   <Label className="!text-xs/5">{t('shapes.showLengthsShort')}</Label>
+                </CheckboxField>
+              )}
+              {canMarkEqualSides(ev, item) && (
+                <CheckboxField className="!gap-x-2">
+                  <Checkbox color="blue" checked={!!item.equalSides} onChange={(v) => onChange(withShapeUpdate(item, { equalSides: v }))} />
+                  <Label className="min-w-0 break-words !text-xs/5">{t('shapes.showEqualSides')}</Label>
                 </CheckboxField>
               )}
             </div>

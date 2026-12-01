@@ -2,6 +2,7 @@ import { evaluateShape, type EvalConstruction } from '@penrill/core/shapeEval'
 import type { LineCap, LineDash, ShapeItem, Vec2 } from '@penrill/core/types'
 import { PAPER, type Point2, type Prim } from '@penrill/render/display'
 import { formatShapeLength, type ShapeAnnotationFormat } from './annotations'
+import { equalMarks } from './equalMarks'
 
 const SANS_FONT = 'system-ui, -apple-system, sans-serif'
 const MATH_FONT = 'Georgia, "Times New Roman", serif'
@@ -219,6 +220,10 @@ export function shapeDisplay(item: ShapeItem, fmt: ShapeAnnotationFormat): Prim 
     children.push({ kind: 'polyline', pts: dec as Point2[], width: size, color, join: 'round' })
   }
   for (const seg of allSegs) if (seg.color) children.push(...segPrims(seg))
+  // Equal-segment ticks (equal sides, the halves of a right triangle's hypotenuse), in the outline's colour.
+  for (const t of equalMarks(item, ev)) {
+    children.push({ kind: 'line', x1: t[0][0], y1: t[0][1], x2: t[1][0], y2: t[1][1], width: Math.max(1.2, size * 0.8), color })
+  }
   if (item.geo.kind === 'line' && ev.edges[0]) {
     const e = ev.edges[0]
     children.push(...capPrims(e.a, e.b, item.startCap, color, size))
