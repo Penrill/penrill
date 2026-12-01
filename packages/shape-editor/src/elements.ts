@@ -111,6 +111,12 @@ export function isCustomizedShapeItem(item: ShapeItem): boolean {
   return false
 }
 
+/**
+ * Where a circle's new radius points: 45° up and to the right, so it never lies on the diameter
+ * (which starts horizontal). Both can then be turned round the centre by their ends.
+ */
+export const RADIUS_ANGLE = -Math.PI / 4
+
 /** Return an updated ShapeItem with freshly recomputed bbox and pruned empty optional fields. */
 export function withShapeUpdate(
   item: ShapeItem,
@@ -565,7 +571,7 @@ export function availableVertexActions(item: ShapeItem, vertexId: string): Verte
     } else if (item.geo.kind === 'ellipse' && vertexId === 'center') {
       constructions.push(
         { id: 'center', labelKey: 'shape.center', active: hasConstruction(item, 'center'), construction: { id: 'center', kind: 'center' } },
-        { id: 'radius', labelKey: 'shape.radius', active: hasConstruction(item, 'radius'), construction: { id: 'radius', kind: 'radius' } },
+        { id: 'radius', labelKey: 'shape.radius', active: hasConstruction(item, 'radius'), construction: { id: 'radius', kind: 'radius', angle: RADIUS_ANGLE } },
         { id: 'diameter', labelKey: 'shape.diameter', active: hasConstruction(item, 'diameter'), construction: { id: 'diameter', kind: 'diameter' } }
       )
     }
@@ -763,7 +769,7 @@ export function availableWholeShapeActions(item: ShapeItem): WholeShapeAction[] 
     case 'ellipse':
       return [
         mk('center', 'shape.center', [{ id: 'center', kind: 'center' }]),
-        mk('radius', 'shape.radius', [{ id: 'radius', kind: 'radius' }]),
+        mk('radius', 'shape.radius', [{ id: 'radius', kind: 'radius', angle: RADIUS_ANGLE }]),
         mk('diameter', 'shape.diameter', [{ id: 'diameter', kind: 'diameter' }])
       ]
     case 'cube':

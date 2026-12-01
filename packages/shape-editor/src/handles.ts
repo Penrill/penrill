@@ -1,6 +1,6 @@
 import { turnPoint } from '@penrill/core/geometry'
 import { evaluateShape } from '@penrill/core/shapeEval'
-import { ellipseFrame, layTangents, moveTangentCross, TANGENT_MIN_SIDE, tangentAt, tangentEnds, type TangentConstruction } from '@penrill/core/tangents'
+import { ellipseFrame, layTangents, moveTangentCross, nearestAngle, TANGENT_MIN_SIDE, tangentAt, tangentEnds, type TangentConstruction } from '@penrill/core/tangents'
 import {
   effectiveDim3,
   effectiveOrbit,
@@ -56,6 +56,7 @@ export type ShapeHandleHint =
   | 'shape.hint.dim3'
   | 'shape.hint.tangentEnd'
   | 'shape.hint.tangentCross'
+  | 'shape.hint.turnRadius'
 
 export interface ShapeHandle {
   /** Stable identifier: 'v0', 'v:0', 'add:1', 'orbit', 'rotX', 'poleX', 'dimX', 'apex', etc. */
@@ -192,6 +193,21 @@ export function shapeItemHandles(item: ShapeItem): ShapeHandle[] {
         })
       }
     }
+    // The ends of a circle's radius and diameter on the circle: dragging one turns the line round the
+    // centre. Put first so they win over a cardinal point they sit on (a horizontal diameter).
+    if (geo.kind === 'ellipse') {
+      const turnable: ShapeHandle[] = []
+      for (const c of item.constructions ?? []) {
+        if (c.kind !== 'radius' && c.kind !== 'diameter') continue
+        const seg = ev.constructions.find((e) => e.id === c.id)?.segments[0]
+        if (!seg || seg.pts.length < 2) continue
+        const ends: [string, Vec2][] = c.kind === 'radius' ? [['1', seg.pts[1]]] : [['1', seg.pts[1]], ['2', seg.pts[0]]]
+        for (const [end, pt] of ends) {
+          turnable.push({ id: `turn:${c.id}:${end}`, kind: 'control', x: pt[0], y: pt[1], hint: 'shape.hint.turnRadius', cursor: 'grab', draggable: true })
+        }
+      }
+      out.unshift(...turnable)
+    }
     // Both ends of every tangent: each drag changes that side only.
     if (geo.kind === 'ellipse' && item.constructions?.some((c) => c.kind === 'tangent')) {
       const tangents = item.constructions.filter((c): c is TangentConstruction => c.kind === 'tangent')
@@ -289,11 +305,12 @@ export function shapeItemHandles(item: ShapeItem): ShapeHandle[] {
 }
 
 /**
- * A handle that only moves a circle's tangents: one end of a tangent (`tan:<tangent id>:back|fwd`) or
- * the crossing point of two (`tanP:<tangent id>|<tangent id>`).
+ * A handle that only moves lines drawn on a circle: one end of a tangent (`tan:<tangent id>:back|fwd`),
+ * the crossing point of two (`tanP:<tangent id>|<tangent id>`) or an end of a radius or diameter
+ * (`turn:<construction id>:1|2`).
  */
 export function isTangentEnd(handleId: string): boolean {
-  return handleId.startsWith('tan:') || handleId.startsWith('tanP:')
+  return handleId.startsWith('tan:') || handleId.startsWith('tanP:') || handleId.startsWith('turn:')
 }
 
 /**
@@ -309,6 +326,20 @@ export function dragShapeItemHandle(
 ): ShapeItemDragResult {
   const geo = item.geo
   const guides: SnapGuide[] = []
+
+  // --- An end of a radius or diameter: the line turns round the centre to point at the pointer ---
+  if (handleId.startsWith('turn:') && geo.kind === 'ellipse') {
+    const end = handleId.slice(handleId.lastIndexOf(':') + 1)
+    const id = handleId.slice(5, handleId.lastIndexOf(':'))
+    let angle = nearestAngle(ellipseFrame(geo), worldPt) + (end === '2' ? Math.PI : 0)
+    // Ctrl: in steps of 15°.
+    if (opts.ctrl) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12)
+    angle = Math.atan2(Math.sin(angle), Math.cos(angle))
+    const constructions = (item.constructions ?? []).map((c) =>
+      c.id === id && (c.kind === 'radius' || c.kind === 'diameter') ? { ...c, angle } : c
+    )
+    return { item: withShapeUpdate(item, { constructions }), label: null, guides, snapped: opts.ctrl }
+  }
 
   // --- The crossing point of two tangents: both turn round the circle to go through the new point ---
   if (handleId.startsWith('tanP:') && geo.kind === 'ellipse') {
