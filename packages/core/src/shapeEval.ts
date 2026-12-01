@@ -89,6 +89,7 @@ export interface ShapeEvalInput {
   constructions?: readonly ShapeConstruction[]
   constructionColors?: Readonly<Record<string, string>>
   tangentMarks?: TangentMarks
+  pairColors?: Record<string, string>
 }
 
 const DEFAULT_LETTERS = 'ABCDEFGHIJKLMNPQRSTUVWXYZ'
@@ -123,12 +124,12 @@ export function evaluateShape(input: ShapeItem | ShapeEvalInput): EvaluatedShape
   const constructions = input.constructions ?? []
   const ev = is3D(input.geo.kind)
     ? evaluate3dShape(input.geo, constructions, size)
-    : evaluate2dShape(input.geo, constructions, size, input.tangentMarks)
+    : evaluate2dShape(input.geo, constructions, size, input.tangentMarks, input.pairColors)
   return colorConstructions(ev, input.geo, input.constructionColors)
 }
 
 /** Accurate board bounding box for a ShapeItem (padded for stroke width and active labels/measurements). */
-export function shapeBBox(item: Pick<ShapeItem, 'geo' | 'size' | 'labels' | 'angles' | 'lengths' | 'constructions' | 'tangentMarks'>): BBox {
+export function shapeBBox(item: Pick<ShapeItem, 'geo' | 'size' | 'labels' | 'angles' | 'lengths' | 'constructions' | 'tangentMarks' | 'pairColors'>): BBox {
   const ev = evaluateShape(item)
   const hasAnnotations = Boolean(
     (item.labels && Object.keys(item.labels).length > 0) ||

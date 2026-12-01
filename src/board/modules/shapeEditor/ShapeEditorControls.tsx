@@ -18,7 +18,7 @@ import {
   rotate3dMat
 } from '@penrill/core/shapeEval3d'
 import { shapeEdges, shapePolygonVertices } from '@penrill/core/shapes'
-import { tangentLetter } from '@penrill/core/tangents'
+import { ellipseFrame, layTangents, marksOn, pairColor, tangentLetter, type TangentConstruction } from '@penrill/core/tangents'
 import type { ShapeItem, ShapeSpec, TangentMarks, Vec3 } from '@penrill/core/types'
 import {
   availableWholeShapeActions,
@@ -37,6 +37,7 @@ import { useEditor, useSession } from '../../editorContext'
 import { useT, type MessageKey } from '../../i18n'
 import { usePrefs } from '../../store'
 import { PanelTitle, Segmented } from '../../ui/chrome'
+import { PairColors } from './PairColors'
 import { LineColors } from './LineColors'
 import { removeTangent } from './tangentTool'
 
@@ -426,7 +427,17 @@ export function ShapeItemEditorControls({
   const tangentPick = useSession((s) => s.tangentPick)
   const feature = editor.features.shapeEditor
   if (!feature) return null
-  const tangents = (item.constructions ?? []).filter((c) => c.kind === 'tangent')
+  const tangents = (item.constructions ?? []).filter((c): c is TangentConstruction => c.kind === 'tangent')
+  // PA = PB rows: one per pair of tangents that meet, each in its own colour (circles only).
+  const tangentFrame = item.geo.kind === 'ellipse' ? ellipseFrame(item.geo) : null
+  const tangentPairs =
+    tangentFrame?.circle && tangents.length > 1 && marksOn(item.tangentMarks).equal
+      ? layTangents(tangentFrame, tangents).pairs.map((pr, i) => ({
+          key: pr.key,
+          label: `${pr.letter}${pr.a.letter} = ${pr.letter}${pr.b.letter}`,
+          color: pairColor(item.pairColors, pr.key, i)
+        }))
+      : []
 
   const ev = evaluateShape(item)
   const gizmoOn = gizmoOverride !== null ? gizmoOverride : gizmoDefault
@@ -578,6 +589,7 @@ export function ShapeItemEditorControls({
                     </CheckboxField>
                   ))}
                 </div>
+                <PairColors item={item} rows={tangentPairs} onChange={onChange} />
               </>
             )}
           </div>

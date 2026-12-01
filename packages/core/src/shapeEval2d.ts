@@ -426,7 +426,7 @@ function evaluate2dConstruction(
   }
 }
 
-export function evaluate2dShape(geo: ShapeGeometry, constructions: readonly ShapeConstruction[], size: number, tangentMarks?: TangentMarks): EvaluatedShape {
+export function evaluate2dShape(geo: ShapeGeometry, constructions: readonly ShapeConstruction[], size: number, tangentMarks?: TangentMarks, pairColors?: Record<string, string>): EvaluatedShape {
   if (isLinear(geo.kind)) {
     const a: Vec2 = [geo.ax, geo.ay]
     const b: Vec2 = [geo.bx, geo.by]
@@ -478,7 +478,7 @@ export function evaluate2dShape(geo: ShapeGeometry, constructions: readonly Shap
       ...constructions
         .map((c) => evaluate2dConstruction(c, geo, vertices, [], center, size))
         .filter((x): x is EvalConstruction => !!x),
-      ...evaluateTangents(geo, tangents, tangentMarks, size, constructions.some((c) => c.kind === 'center'))
+      ...evaluateTangents(geo, tangents, tangentMarks, size, constructions.some((c) => c.kind === 'center'), pairColors)
     ]
     const hitPaths: Vec2[][] = [pts, ...evalCons.flatMap((c) => c.segments.map((s) => s.pts))]
     return {

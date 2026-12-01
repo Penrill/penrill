@@ -330,6 +330,11 @@ export interface ShapeItem extends ItemBase, Turnable {
   tangentMarks?: TangentMarks
   /** Colours picked for single constructions (a triangle's bisectors, medians, altitudes), keyed by construction id. */
   constructionColors?: Record<string, string>
+  /**
+   * Colours the user picked for groups of equal marks, keyed by group: a pair of tangents from one
+   * point (`<tangent id>|<tangent id>`). Absent keys take the default colour of their place in order.
+   */
+  pairColors?: Record<string, string>
 }
 
 /** Marks drawn with a circle's tangents; each one is on unless set to false. */

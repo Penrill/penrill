@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createShapeItem } from '@penrill/core/shapeConvert'
 import { evaluateShape } from '@penrill/core/shapeEval'
-import { ellipseFrame, layTangents, TANGENT_REACH, tangentAt, type TangentConstruction } from '@penrill/core/tangents'
+import { ellipseFrame, layTangents, PAIR_COLORS, TANGENT_REACH, tangentAt, touchAnglesFrom, type TangentConstruction } from '@penrill/core/tangents'
 import type { ShapeItem, Vec2 } from '@penrill/core/types'
 import { dragShapeItemHandle, shapeItemHandles } from '@penrill/shape-editor/handles'
 import { Editor } from '../src/board/editor.ts'
@@ -130,4 +130,64 @@ test('tangents and switched-off marks survive saving; bad ones are dropped', () 
   const back = deserializeBoard(raw).items[0] as ShapeItem
   assert.deepEqual(back.constructions, [tan('a', 1, 0.4, 0.9)])
   assert.deepEqual(back.tangentMarks, { chord: false })
+})
+
+const HANDLE_OPTS = { shift: false, ctrl: false, alt: false, snapTol: 1, gridStep: [24, 24] as [number, number] }
+
+test('equal segments PA = PB of each pair have their own colour: violet, then green; a picked one wins', () => {
+  const item = circle([tan('a', 0), tan('b', (2 * Math.PI) / 3), tan('c', (4 * Math.PI) / 3)])
+  const colored = (it: ShapeItem): string[] =>
+    evaluateShape(it).constructions.flatMap((c) => c.segments).flatMap((s) => (s.color && s.pts.length === 2 && !s.thin ? [s.color] : []))
+  const pairs = layTangents(f, item.constructions as TangentConstruction[]).pairs
+  // Each pair: PA and PB (their ticks are thin and coloured too).
+  const cols = colored(item)
+  assert.equal(cols.length, pairs.length * 2)
+  assert.equal(cols[0], PAIR_COLORS[0])
+  assert.equal(cols[0], '#6741d9')
+  assert.ok(cols.includes('#2f9e44'))
+  const picked = colored({ ...item, pairColors: { [pairs[0].key]: '#e03131' } })
+  assert.equal(picked[0], '#e03131')
+  assert.ok(!picked.includes(PAIR_COLORS[0]))
+  // An ellipse has no equal tangents: nothing is coloured.
+  assert.equal(colored(createShapeItem({ geo: { ...geo, by: 40 }, constructions: item.constructions }, { color: '#1e1e1e', size: 2, tool: 'pen' }, { id: 'e', z: 1 })).length, 0)
+})
+
+test('the tangents from a point touch the circle where the radius is perpendicular to them', () => {
+  const p: Vec2 = [0, -250]
+  for (const a of touchAnglesFrom(f, p)) {
+    const { at, dir } = tangentAt(f, a)
+    // The line through the touch point along the tangent passes through p.
+    close(Math.abs((p[0] - at[0]) * dir[1] - (p[1] - at[1]) * dir[0]), 0, 1e-6)
+  }
+})
+
+test('dragging the crossing point P rebuilds both tangents through it', () => {
+  const item = circle([tan('a', -Math.PI / 2 - 0.6), tan('b', -Math.PI / 2 + 0.6)])
+  const handle = shapeItemHandles(item).find((h) => h.id.startsWith('tanP:'))
+  assert.ok(handle)
+  // The ends that stop at P give way to P's own handle.
+  assert.equal(shapeItemHandles(item).filter((h) => h.id.startsWith('tan:')).length, 2)
+  const target: Vec2 = [60, -230]
+  const res = dragShapeItemHandle(item, handle.id, target, HANDLE_OPTS)
+  const { pairs } = layTangents(f, res.item.constructions as TangentConstruction[])
+  assert.equal(pairs.length, 1)
+  close(pairs[0].p[0], target[0], 1e-6)
+  close(pairs[0].p[1], target[1], 1e-6)
+  // Still tangents, and each kept its side of the circle.
+  const moved = res.item.constructions as TangentConstruction[]
+  assert.ok(Math.cos(moved[0].angle) < Math.cos(moved[1].angle))
+  // A point dragged inside the circle is kept just outside it.
+  const inside = dragShapeItemHandle(item, handle.id, [0, -20], HANDLE_OPTS)
+  const p = layTangents(f, inside.item.constructions as TangentConstruction[]).pairs[0].p
+  assert.ok(Math.hypot(p[0], p[1]) > 100)
+})
+
+test('picked pair colours survive saving as version 18; bad ones are dropped', () => {
+  const item: ShapeItem = { ...circle([tan('a', -2.2), tan('b', -0.9)]), pairColors: { 'a|b': '#e03131' } }
+  const file = serializeBoard({ items: [item], background: 'dots', camera: { x: 0, y: 0, zoom: 1 } })
+  assert.equal(file.version, 18)
+  const raw = JSON.parse(JSON.stringify(file))
+  raw.items[0].pairColors.bad = 'red; x'
+  const back = deserializeBoard(raw).items[0] as ShapeItem
+  assert.deepEqual(back.pairColors, { 'a|b': '#e03131' })
 })

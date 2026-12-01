@@ -104,7 +104,24 @@ export interface TangentPair {
   b: LaidTangent
   p: Vec2
   letter: string
+  /** Stable key of the pair (its two tangents' ids), where its picked colour is stored. */
+  key: string
 }
+
+/**
+ * Default colours of groups of equal marks, in order: violet, green, then the other pen colours that
+ * read well on paper and on the chalkboard. The same values are in the pen palette, so the picker
+ * shows the current one as chosen.
+ */
+export const PAIR_COLORS = ['#6741d9', '#2f9e44', '#f76707', '#1971c2', '#e03131', '#0c8599', '#c2255c', '#f59f00'] as const
+
+/** The colour of the i-th group with key `key`: the picked one, else the default for its place. */
+export function pairColor(colors: Readonly<Record<string, string>> | undefined, key: string, index: number): string {
+  return colors?.[key] ?? PAIR_COLORS[index % PAIR_COLORS.length]
+}
+
+/** The key a pair of tangents stores its colour under. */
+export const tangentPairKey = (a: string, b: string): string => `${a}|${b}`
 
 const TOUCH_LETTERS = 'ABCDEFGHIKLMN'
 const CROSS_LETTERS = 'PQRSTUVWXYZ'
@@ -145,9 +162,59 @@ export function layTangents(f: EllipseFrame, tangents: readonly TangentConstruct
     else a.back = Math.max(a.back, -s)
     if (t >= 0) b.fwd = Math.max(b.fwd, t)
     else b.back = Math.max(b.back, -t)
-    pairs.push({ a, b, p, letter: letterOf(CROSS_LETTERS, pairs.length) })
+    pairs.push({ a, b, p, letter: letterOf(CROSS_LETTERS, pairs.length), key: tangentPairKey(a.c.id, b.c.id) })
   }
   return { laid, pairs }
+}
+
+/**
+ * The parameter angles of the two touch points of the tangents from `p` (outside the ellipse). The
+ * ellipse is a stretched unit circle and stretching keeps tangency, so this is exact for both. A
+ * point inside (or on) the outline is first pushed out to just beyond it along its ray from the centre.
+ */
+export function touchAnglesFrom(f: EllipseFrame, p: Vec2): [number, number] {
+  const local = f.rot ? turnPoint(p[0], p[1], f.cx, f.cy, -f.rot) : p
+  let ux = (local[0] - f.cx) / Math.max(1e-6, f.rx)
+  let uy = (local[1] - f.cy) / Math.max(1e-6, f.ry)
+  let d = Math.hypot(ux, uy)
+  if (d < 1e-6) { ux = 1; uy = 0; d = 1 }
+  const MIN = 1.05
+  if (d < MIN) { ux *= MIN / d; uy *= MIN / d; d = MIN }
+  const base = Math.atan2(uy, ux)
+  const half = Math.acos(1 / d)
+  return [base - half, base + half]
+}
+
+/** Smallest turn between two angles. */
+const turnBetween = (x: number, y: number): number => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)))
+
+/**
+ * Move the crossing point of tangents `aId` and `bId` to `p`: both touch points slide round the circle
+ * so the tangents still go through `p`, and the side of each that points at `p` ends exactly there
+ * (the other side keeps its length). Each tangent keeps the touch point nearer to where it was.
+ */
+export function moveTangentCross(
+  f: EllipseFrame,
+  tangents: readonly TangentConstruction[],
+  aId: string,
+  bId: string,
+  p: Vec2
+): TangentConstruction[] {
+  const a = tangents.find((c) => c.id === aId)
+  const b = tangents.find((c) => c.id === bId)
+  if (!a || !b) return [...tangents]
+  const [t0, t1] = touchAnglesFrom(f, p)
+  const straight = turnBetween(a.angle, t0) + turnBetween(b.angle, t1)
+  const swapped = turnBetween(a.angle, t1) + turnBetween(b.angle, t0)
+  const next = new Map<string, number>(straight <= swapped ? [[aId, t0], [bId, t1]] : [[aId, t1], [bId, t0]])
+  return tangents.map((c) => {
+    const angle = next.get(c.id)
+    if (angle === undefined) return c
+    const { at, dir } = tangentAt(f, angle)
+    const s = (p[0] - at[0]) * dir[0] + (p[1] - at[1]) * dir[1]
+    const side = Math.max(TANGENT_MIN_SIDE, Math.abs(s)) / f.unit
+    return s >= 0 ? { ...c, angle, fwd: side } : { ...c, angle, back: side }
+  })
 }
 
 /** The ends of a laid tangent: [back end, front end]. */
@@ -221,7 +288,8 @@ export function evaluateTangents(
   tangents: readonly TangentConstruction[],
   marks: TangentMarks | undefined,
   size: number,
-  hasCenter: boolean
+  hasCenter: boolean,
+  colors?: Readonly<Record<string, string>>
 ): EvalConstruction[] {
   if (!tangents.length) return []
   const f = ellipseFrame(geo)
@@ -247,7 +315,7 @@ export function evaluateTangents(
     out.set(t.c.id, ev)
   }
   let usesCenter = f.circle && on.radius
-  for (const pair of pairs) {
+  for (const [index, pair] of pairs.entries()) {
     const ev = out.get(pair.a.c.id)!
     const { a, b, p } = pair
     const pa = sub(a.at, p), pb = sub(b.at, p)
@@ -267,8 +335,15 @@ export function evaluateTangents(
     }
     if (f.circle && on.equal) {
       ev.segments.push({ pts: [p, o], dash: 'dashed', thin: true })
+      // PA = PB: both segments and their ticks in the pair's own colour, drawn over the tangents.
+      const color = pairColor(colors, pair.key, index)
       const half = 5 + size
-      ev.segments.push(tick(p, a.at, half), tick(p, b.at, half))
+      ev.segments.push(
+        { pts: [p, a.at], color },
+        { pts: [p, b.at], color },
+        { ...tick(p, a.at, half), color },
+        { ...tick(p, b.at, half), color }
+      )
       usesCenter = true
     }
     if (f.circle && on.chord) {

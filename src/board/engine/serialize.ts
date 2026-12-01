@@ -56,10 +56,11 @@ export const FORMAT = 'inkboard'
  *      (`strike`, `script`, `highlight`, `outline`), line alignment and spacing on texts (`align`, `spacing`).
  * 17 = marked centres of incircles and circumcircles (`center` on those constructions), colours picked
  *      for a triangle's bisectors, medians and altitudes (`constructionColors` on shape items).
+ * 18 = colours picked for groups of equal marks on shapes (`pairColors`), such as equal tangent segments PA = PB.
  * Readers accept ≤ this; older apps refuse newer files instead of silently dropping data.
  * A file is stamped with the lowest version that can show it.
  */
-export const FORMAT_VERSION = 17
+export const FORMAT_VERSION = 18
 
 function needsV12Shape(spec: ShapeSpec | undefined): boolean {
   if (!spec) return false
@@ -88,6 +89,8 @@ const richText = (t: TextItem): boolean =>
 
 /** Lowest format version that can represent these items without losing anything. */
 export function requiredVersion({ items, background }: Pick<BoardData, 'items' | 'background'>): number {
+  const pairKeys = (i: Item): string[] => (i.type === 'shape' && i.pairColors ? Object.keys(i.pairColors) : [])
+  if (items.some((i) => pairKeys(i).length > 0)) return 18
   if (items.some((i) => i.type === 'shape' && (!!i.constructionColors || !!i.constructions?.some((c) => (c.kind === 'incircle' || c.kind === 'circumcircle') && c.center)))) return 17
   if (items.some((i) => i.type === 'text' && richText(i))) return 16
   if (items.some((i) => i.type === 'shape' && !!i.fill)) return 15
@@ -201,6 +204,7 @@ interface SerializedShape {
   constructions?: ShapeConstruction[]
   tangentMarks?: TangentMarks
   constructionColors?: Record<string, string>
+  pairColors?: Record<string, string>
   groupId?: string
   locked?: boolean
   rot?: number
@@ -261,7 +265,7 @@ export function serializeBoard(data: BoardData): BoardFile {
       }
     }
     if (it.type === 'shape') {
-      const { id, z, tool, color, fill, size, dash, startCap, endCap, geo, labels, angles, lengths, constructions, tangentMarks, constructionColors, groupId, locked, rot } = it
+      const { id, z, tool, color, fill, size, dash, startCap, endCap, geo, labels, angles, lengths, constructions, tangentMarks, constructionColors, pairColors, groupId, locked, rot } = it
       return {
         type: 'shape',
         id,
@@ -280,6 +284,7 @@ export function serializeBoard(data: BoardData): BoardFile {
         ...(constructions?.length ? { constructions } : {}),
         ...(tangentMarks ? { tangentMarks } : {}),
         ...(constructionColors ? { constructionColors } : {}),
+        ...(pairColors && Object.keys(pairColors).length ? { pairColors } : {}),
         ...(groupId ? { groupId } : {}),
         ...(locked ? { locked } : {}),
         ...(rot ? { rot } : {})
@@ -380,6 +385,7 @@ export function deserializeBoard(file: BoardFile): BoardData {
       const constructions = readConstructions(s.constructions)
       const tangentMarks = readTangentMarks(s.tangentMarks)
       const constructionColors = readConstructionColors(s.constructionColors, constructions)
+      const pairColors = readPairColors(s.pairColors)
       const item: ShapeItem = {
         type: 'shape',
         id: s.id,
@@ -398,6 +404,7 @@ export function deserializeBoard(file: BoardFile): BoardData {
         ...(constructions ? { constructions } : {}),
         ...(tangentMarks ? { tangentMarks } : {}),
         ...(constructionColors ? { constructionColors } : {}),
+        ...(pairColors ? { pairColors } : {}),
         ...(s.groupId ? { groupId: s.groupId } : {}),
         ...(s.locked ? { locked: true } : {}),
         ...readRot(s.rot),
@@ -614,6 +621,14 @@ function readTangentMarks(v: unknown): TangentMarks | undefined {
   const m = v as Record<string, unknown>
   const out: TangentMarks = {}
   for (const k of ['radius', 'angle', 'equal', 'chord'] as const) if (m[k] === false) out[k] = false
+  return Object.keys(out).length ? out : undefined
+}
+
+/** Picked colours of groups of equal marks: string keys to valid colours, anything else dropped. */
+function readPairColors(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, c] of Object.entries(v as Record<string, unknown>)) if (k && isColor(c)) out[k] = c
   return Object.keys(out).length ? out : undefined
 }
 

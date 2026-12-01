@@ -1,6 +1,6 @@
 import { turnPoint } from '@penrill/core/geometry'
 import { evaluateShape } from '@penrill/core/shapeEval'
-import { ellipseFrame, layTangents, TANGENT_MIN_SIDE, tangentAt, tangentEnds, type TangentConstruction } from '@penrill/core/tangents'
+import { ellipseFrame, layTangents, moveTangentCross, TANGENT_MIN_SIDE, tangentAt, tangentEnds, type TangentConstruction } from '@penrill/core/tangents'
 import {
   effectiveDim3,
   effectiveOrbit,
@@ -55,6 +55,7 @@ export type ShapeHandleHint =
   | 'shape.hint.gizmoPole'
   | 'shape.hint.dim3'
   | 'shape.hint.tangentEnd'
+  | 'shape.hint.tangentCross'
 
 export interface ShapeHandle {
   /** Stable identifier: 'v0', 'v:0', 'add:1', 'orbit', 'rotX', 'poleX', 'dimX', 'apex', etc. */
@@ -194,11 +195,19 @@ export function shapeItemHandles(item: ShapeItem): ShapeHandle[] {
     // Both ends of every tangent: each drag changes that side only.
     if (geo.kind === 'ellipse' && item.constructions?.some((c) => c.kind === 'tangent')) {
       const tangents = item.constructions.filter((c): c is TangentConstruction => c.kind === 'tangent')
-      for (const t of layTangents(ellipseFrame(geo), tangents).laid) {
+      const { laid, pairs } = layTangents(ellipseFrame(geo), tangents)
+      // An end that stops right at a crossing point gives way to that point's own handle.
+      const atCross = (pt: Vec2): boolean => pairs.some((pr) => Math.hypot(pr.p[0] - pt[0], pr.p[1] - pt[1]) < 0.5)
+      for (const t of laid) {
         const [back, fwd] = tangentEnds(t)
         for (const [side, pt] of [['back', back], ['fwd', fwd]] as const) {
+          if (atCross(pt)) continue
           out.push({ id: `tan:${t.c.id}:${side}`, kind: 'control', x: pt[0], y: pt[1], hint: 'shape.hint.tangentEnd', cursor: 'grab', draggable: true })
         }
+      }
+      // The crossing point P of two tangents: dragging it rebuilds both through the new point.
+      for (const pair of pairs) {
+        out.push({ id: `tanP:${pair.a.c.id}|${pair.b.c.id}`, kind: 'control', x: pair.p[0], y: pair.p[1], hint: 'shape.hint.tangentCross', cursor: 'grab', draggable: true })
       }
     }
     return out
@@ -279,9 +288,12 @@ export function shapeItemHandles(item: ShapeItem): ShapeHandle[] {
   return out
 }
 
-/** The handle on one end of a tangent to a circle (`tan:<tangent id>:back|fwd`). */
+/**
+ * A handle that only moves a circle's tangents: one end of a tangent (`tan:<tangent id>:back|fwd`) or
+ * the crossing point of two (`tanP:<tangent id>|<tangent id>`).
+ */
 export function isTangentEnd(handleId: string): boolean {
-  return handleId.startsWith('tan:')
+  return handleId.startsWith('tan:') || handleId.startsWith('tanP:')
 }
 
 /**
@@ -298,8 +310,17 @@ export function dragShapeItemHandle(
   const geo = item.geo
   const guides: SnapGuide[] = []
 
+  // --- The crossing point of two tangents: both turn round the circle to go through the new point ---
+  if (handleId.startsWith('tanP:') && geo.kind === 'ellipse') {
+    const [aId, bId] = handleId.slice(5).split('|')
+    const tangents = (item.constructions ?? []).filter((c): c is TangentConstruction => c.kind === 'tangent')
+    const moved = new Map(moveTangentCross(ellipseFrame(geo), tangents, aId, bId, worldPt).map((c) => [c.id, c]))
+    const constructions = (item.constructions ?? []).map((c) => moved.get(c.id) ?? c)
+    return { item: withShapeUpdate(item, { constructions }), label: null, guides, snapped: false }
+  }
+
   // --- A tangent's end: that side gets longer or shorter, the other side and the touch point stay ---
-  if (isTangentEnd(handleId) && geo.kind === 'ellipse') {
+  if (handleId.startsWith('tan:') && geo.kind === 'ellipse') {
     const side = handleId.endsWith(':back') ? 'back' : 'fwd'
     const id = handleId.slice(4, handleId.lastIndexOf(':'))
     const f = ellipseFrame(geo)
