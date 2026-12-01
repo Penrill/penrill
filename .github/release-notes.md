@@ -2,6 +2,18 @@
 
 ![Penrill](https://raw.githubusercontent.com/Penrill/penrill/main/docs/images/hero.png)
 
+## Geometry marks in colour in 0.13.22
+
+- **Show centre.** Incircles and circumcircles can mark their centre. In a right triangle the circumcentre splits the hypotenuse into two equal halves with ticks.
+- **Coloured lines in triangles.** Bisectors are blue, medians red and altitudes green by default, and each colour can be changed.
+- **Equal tangent segments.** Equal segments from one point are coloured per pair with ticks, and the tangents' crossing point can be dragged. Lines to the centre, radii with right angles and angles at the centre are separate switches, off by default.
+- **Facts of inscribed and circumscribed circles.** Equal tangent segments from each vertex of a polygon share a colour, and opposite angles of a cyclic quadrilateral that add up to 180° glow in the same colour.
+- **Equal sides.** An option marks a shape's equal sides with ticks.
+- **Turn a radius or diameter.** Drag its end on the circle to turn it around the centre (Ctrl for 15° steps). A new radius starts at 45° so it no longer hides under the diameter.
+- **Tidier labels.** Angle sizes sit inside the corner and vertex letters outside, without overlapping. Shape panel labels wrap instead of being cut off, and the vertex popover stays open while you tick its boxes.
+
+Boards using these marks are saved as format version 21 and need version 0.13.22 or newer. Other boards still open in older versions.
+
 ## Word-style text formatting in 0.13.21
 
 - **Mini bar on selected words.** Font size, grow and shrink, clear formatting, bold, italic, underline, highlight and font colour.
