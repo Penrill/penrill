@@ -2,6 +2,14 @@
 
 ![Penrill](https://raw.githubusercontent.com/Penrill/penrill/main/docs/images/hero.png)
 
+## Word-style text formatting in 0.13.21
+
+- **Mini bar on selected words.** Font size, grow and shrink, clear formatting, bold, italic, underline, highlight and font colour.
+- **Text panel.** The Text button opens a fuller panel that sets how new text looks and formats selected words while typing: also strikethrough, subscript, superscript, outline, change case, alignment (left, centre, right, justify) and line spacing.
+- Text colours use the same palette as shape outline and fill, any custom colour included. Formatting looks the same on the board, in the editor and in SVG and PDF exports.
+
+Boards using the new text formatting are saved as format version 16 and need version 0.13.21 or newer. Other boards still open in older versions.
+
 ## Cleaner interface across the editor and home screen in 0.13.20
 
 - **Tighter dialogs, panels and home screen.** Removed redundant descriptions and hint banners from the Templates page, workspace customizer, shape settings and Exact shape dialog, and refined the *In development* status pill on the Penrill Cloud sync card.
