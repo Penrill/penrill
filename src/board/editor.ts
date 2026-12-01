@@ -110,7 +110,11 @@ export class Editor {
     if (s.tangentPick && (s.selectedIds.length !== 1 || s.selectedIds[0] !== s.tangentPick || !isSelectTool(s.tool) || !s.active)) {
       this.session.setState({ tangentPick: null })
     }
-    if (s.shapePopover && (s.selectedIds !== prev.selectedIds || s.tool !== prev.tool || !s.active)) {
+    // Ticking a box in the popover replaces the shape and reselects the same id: keep the popover
+    // open then, and close it only when the selection really changes.
+    const sameSelection =
+      s.selectedIds.length === prev.selectedIds.length && s.selectedIds.every((id, i) => id === prev.selectedIds[i])
+    if (s.shapePopover && (!sameSelection || s.tool !== prev.tool || !s.active)) {
       this.session.setState({ shapePopover: null })
     }
     if (s.shapePanel) {
@@ -639,8 +643,11 @@ export class Editor {
     const gid = sel.parts[0].groupId
     const inUserGroup = !!gid && this.scene.getItems().some((i) => i.groupId === gid && !sel.parts.includes(i as StrokeItem))
     const next = regenerateShape(sel.parts, spec, () => this.scene.allocZ(), inUserGroup)
+    // Regenerated parts get new ids; the vertex / edge popover still points at the same shape.
+    const pop = this.session.getState().shapePopover
     this.scene.replace(sel.parts, next)
     this.setSelection(next)
+    if (pop && !this.session.getState().shapePopover) this.session.setState({ shapePopover: pop })
   }
 
   /** Copies of `items` with fresh ids, on top of everything, shifted by (dx, dy). */
